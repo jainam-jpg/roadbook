@@ -1,0 +1,4607 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#141311" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>ROADBOOK — Street View City Guesser & P2P Multiplayer</title>
+
+  <!-- Free Leaflet.js (Post-Round & Final Summary Reveal Maps) -->
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+
+  <!-- Free PeerJS (Serverless WebRTC P2P Multiplayer — No Backend Required) -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+
+  <!-- Editorial Cartographic Typography -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800;9..144,900&family=IBM+Plex+Mono:wght@500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+
+  <style>
+    :root {
+      /* Archival Cartography Palette */
+      --paper: #f4eee2;
+      --paper-deep: #e8dfd0;
+      --card: #fcf9f2;
+      --ink: #181614;
+      --ink-soft: #5c5347;
+      --ink-faint: rgba(24, 22, 20, 0.13);
+
+      /* Matte Field Instrument HUD (During Street View) */
+      --hud-bg: #141311;
+      --hud-panel: #1f1d1a;
+      --hud-border: #38332c;
+      --hud-text: #f4eee2;
+      --hud-muted: #a69c8e;
+
+      /* Accents */
+      --vermilion: #c94422;
+      --vermilion-soft: #fae3da;
+      --forest: #1b5941;
+      --forest-soft: #d9eee5;
+      --brass: #b87e14;
+      --brass-soft: #f9eed2;
+      --brass-bright: #e5b754;
+      --indigo: #2c4373;
+      --indigo-soft: #dfe7f7;
+
+      --shadow-hard: 4px 4px 0 #181614;
+      --shadow-sm: 2px 2px 0 #181614;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: 'Space Grotesk', system-ui, -apple-system, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .hidden { display: none !important; }
+    .mono { font-family: 'IBM Plex Mono', monospace; }
+    .serif { font-family: 'Fraunces', Georgia, serif; }
+
+    /* =========================================================================
+       TOAST NOTIFICATIONS (NON-BLOCKING LIVE ALERTS & INVITES)
+    ========================================================================= */
+    #toast-container {
+      position: fixed;
+      top: calc(14px + env(safe-area-inset-top));
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 220;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      width: min(440px, calc(100vw - 24px));
+      pointer-events: none;
+    }
+
+    .toast-item {
+      pointer-events: auto;
+      width: 100%;
+      background: var(--hud-bg);
+      color: var(--hud-text);
+      border: 2px solid var(--brass-bright);
+      border-radius: 10px;
+      padding: 10px 14px;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      animation: toastDrop 0.22s ease;
+    }
+
+    .toast-item.success { border-color: #3fa97e; }
+    .toast-item.error { border-color: var(--vermilion); }
+
+    @keyframes toastDrop {
+      from { opacity: 0; transform: translateY(-10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .toast-actions {
+      display: flex;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .toast-btn {
+      padding: 5px 10px;
+      border-radius: 5px;
+      border: 1.5px solid var(--hud-border);
+      background: var(--hud-panel);
+      color: var(--hud-text);
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .toast-btn.accept { background: var(--forest); border-color: #3fa97e; color: #fff; }
+    .toast-btn.decline { background: #3b1e19; border-color: var(--vermilion); color: #fca5a5; }
+
+    /* =========================================================================
+       1. LANDING SCREEN — EDITORIAL FIELD ATLAS
+    ========================================================================= */
+    #landing-screen {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      background-color: var(--paper);
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='420' viewBox='0 0 420 420'%3E%3Cg fill='none' stroke='%23181614' stroke-opacity='0.055' stroke-width='1.15'%3E%3Cpath d='M-20 75 C 60 18, 140 148, 230 88 C 310 35, 360 112, 440 70'/%3E%3Cpath d='M-20 155 C 70 95, 160 212, 260 142 C 330 92, 380 175, 440 135'/%3E%3Cpath d='M-20 245 C 80 175, 180 292, 270 218 C 340 162, 390 252, 440 212'/%3E%3Cpath d='M-20 335 C 90 272, 190 382, 290 312 C 360 268, 400 342, 440 305'/%3E%3Cellipse cx='120' cy='210' rx='66' ry='38' transform='rotate(-16 120 210)'/%3E%3Cellipse cx='325' cy='115' rx='54' ry='28' transform='rotate(18 325 115)'/%3E%3C/g%3E%3C/svg%3E");
+      padding: calc(16px + env(safe-area-inset-top)) 16px calc(38px + env(safe-area-inset-bottom));
+    }
+
+    .atlas-shell {
+      width: 100%;
+      max-width: 1020px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    /* Profile + Social Header Bar */
+    .atlas-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding-bottom: 12px;
+      border-bottom: 2px solid var(--ink);
+    }
+
+    .profile-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 11px;
+      background: var(--card);
+      border: 2px solid var(--ink);
+      border-radius: 8px;
+      box-shadow: var(--shadow-sm);
+      cursor: pointer;
+      transition: transform 0.1s ease;
+    }
+
+    .profile-chip:hover { transform: translate(-1px, -1px); }
+
+    .p2p-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #d97706;
+      flex-shrink: 0;
+    }
+
+    .p2p-dot.online { background: #16a34a; box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.22); }
+    .p2p-dot.offline { background: var(--vermilion); }
+
+    .profile-name-txt {
+      font-weight: 700;
+      font-size: 13.5px;
+      max-width: 135px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .profile-id-pill {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 11.5px;
+      font-weight: 700;
+      background: var(--paper-deep);
+      padding: 2px 7px;
+      border-radius: 4px;
+      color: var(--ink);
+    }
+
+    .topbar-social-btns {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .nav-pill-btn {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 12px;
+      background: var(--card);
+      border: 2px solid var(--ink);
+      border-radius: 8px;
+      box-shadow: var(--shadow-sm);
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--ink);
+      cursor: pointer;
+    }
+
+    .nav-pill-btn:hover { background: var(--paper-deep); }
+
+    .badge-count {
+      min-width: 18px;
+      height: 18px;
+      padding: 0 5px;
+      border-radius: 999px;
+      background: var(--vermilion);
+      color: #fff;
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 10.5px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .badge-count.green { background: var(--forest); }
+
+    .hero-block {
+      display: grid;
+      grid-template-columns: 1.35fr 0.65fr;
+      gap: 20px;
+      align-items: end;
+    }
+
+    .hero-title {
+      font-family: 'Fraunces', Georgia, serif;
+      font-size: clamp(2.6rem, 6.2vw, 4.6rem);
+      font-weight: 900;
+      line-height: 0.93;
+      letter-spacing: -0.03em;
+    }
+
+    .hero-title .dot { color: var(--vermilion); }
+
+    .hero-desc {
+      margin-top: 10px;
+      font-size: clamp(13.5px, 1.5vw, 15px);
+      line-height: 1.56;
+      color: var(--ink-soft);
+      max-width: 560px;
+    }
+
+    .record-ledger {
+      background: var(--card);
+      border: 2px solid var(--ink);
+      box-shadow: var(--shadow-hard);
+      border-radius: 12px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .ledger-title {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--ink-soft);
+      border-bottom: 1px dashed rgba(24, 22, 20, 0.22);
+      padding-bottom: 5px;
+    }
+
+    .ledger-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      font-size: 13px;
+    }
+
+    .ledger-row strong { font-family: 'IBM Plex Mono', monospace; font-size: 14.5px; }
+
+    /* Mode Cards */
+    .mode-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+    }
+
+    .mode-card {
+      background: var(--card);
+      border: 2px solid var(--ink);
+      box-shadow: var(--shadow-hard);
+      border-radius: 14px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+      transition: transform 0.14s ease, box-shadow 0.14s ease;
+    }
+
+    .mode-card:hover {
+      transform: translate(-2px, -2px);
+      box-shadow: 6px 6px 0 var(--ink);
+    }
+
+    .mode-card.mp-featured {
+      grid-column: 1 / -1;
+      background: linear-gradient(135deg, #fcf9f2 0%, #f7efe0 100%);
+    }
+
+    .mp-featured-grid {
+      display: grid;
+      grid-template-columns: 1.4fr 1fr;
+      gap: 18px;
+      align-items: center;
+    }
+
+    .mode-ribbon {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .edition-tag {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      padding: 4px 9px;
+      border-radius: 4px;
+      border: 1.5px solid var(--ink);
+    }
+
+    .india .edition-tag { background: var(--vermilion-soft); color: #9c3014; }
+    .world .edition-tag { background: var(--forest-soft); color: #12402e; }
+    .mp-featured .edition-tag { background: var(--indigo-soft); color: var(--indigo); }
+
+    .mode-card h2 {
+      font-family: 'Fraunces', Georgia, serif;
+      font-size: clamp(21px, 2.4vw, 27px);
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      margin: 8px 0 5px;
+    }
+
+    .mode-card p {
+      font-size: 13.5px;
+      line-height: 1.54;
+      color: var(--ink-soft);
+    }
+
+    .mode-specs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      padding-top: 10px;
+      border-top: 1px dashed rgba(24, 22, 20, 0.22);
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 11px;
+    }
+
+    .mode-specs span {
+      background: var(--paper-deep);
+      padding: 4px 8px;
+      border-radius: 4px;
+    }
+
+    .btn-launch {
+      width: 100%;
+      min-height: 48px;
+      border: 2px solid var(--ink);
+      border-radius: 9px;
+      box-shadow: var(--shadow-sm);
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 14.5px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: #fff;
+      cursor: pointer;
+      transition: transform 0.1s ease, box-shadow 0.1s ease, filter 0.15s ease;
+    }
+
+    .india .btn-launch { background: var(--vermilion); }
+    .world .btn-launch { background: var(--forest); }
+    .mp-featured .btn-launch { background: var(--indigo); }
+    .btn-launch:hover { filter: brightness(1.06); }
+    .btn-launch:active { transform: translate(2px, 2px); box-shadow: none; }
+
+    .mp-cta-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .btn-outline-sm {
+      width: 100%;
+      min-height: 42px;
+      border: 2px solid var(--ink);
+      border-radius: 9px;
+      background: var(--card);
+      color: var(--ink);
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      cursor: pointer;
+    }
+
+    .btn-outline-sm:hover { background: var(--paper-deep); }
+
+    /* =========================================================================
+       SOCIAL / FRIENDS / NOTIFICATIONS / PROFILE MODAL
+    ========================================================================= */
+    .overlay-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 150;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+      background: rgba(20, 19, 17, 0.8);
+    }
+
+    .dialog-card {
+      width: 100%;
+      max-width: 540px;
+      max-height: 88dvh;
+      display: flex;
+      flex-direction: column;
+      background: var(--card);
+      color: var(--ink);
+      border: 2px solid var(--ink);
+      border-radius: 14px;
+      box-shadow: 6px 6px 0 var(--ink);
+      overflow: hidden;
+    }
+
+    .dialog-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 16px;
+      background: var(--paper-deep);
+      border-bottom: 2px solid var(--ink);
+    }
+
+    .dialog-head h3 {
+      font-family: 'Fraunces', serif;
+      font-size: 20px;
+      font-weight: 800;
+    }
+
+    .dialog-close {
+      width: 32px;
+      height: 32px;
+      border-radius: 7px;
+      border: 1.5px solid var(--ink);
+      background: var(--card);
+      color: var(--ink);
+      font-weight: 700;
+      font-size: 15px;
+      cursor: pointer;
+    }
+
+    .dialog-close:hover { background: var(--ink); color: var(--card); }
+
+    .tab-bar {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      border-bottom: 2px solid var(--ink);
+      background: var(--paper);
+    }
+
+    .tab-btn {
+      padding: 10px 6px;
+      border: none;
+      border-right: 1px solid var(--ink-faint);
+      background: transparent;
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink-soft);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+    }
+
+    .tab-btn:last-child { border-right: none; }
+
+    .tab-btn.active {
+      background: var(--card);
+      color: var(--ink);
+      box-shadow: inset 0 -3px 0 var(--indigo);
+    }
+
+    .dialog-body {
+      padding: 16px;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .field-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .field-label {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--ink-soft);
+    }
+
+    .inline-form {
+      display: flex;
+      gap: 8px;
+    }
+
+    .text-field {
+      flex: 1;
+      height: 44px;
+      padding: 0 12px;
+      border: 2px solid var(--ink);
+      border-radius: 8px;
+      background: #fff;
+      color: var(--ink);
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 14px;
+      font-weight: 600;
+      outline: none;
+    }
+
+    .text-field:focus { border-color: var(--indigo); }
+
+    .action-btn {
+      padding: 0 15px;
+      height: 44px;
+      border: 2px solid var(--ink);
+      border-radius: 8px;
+      background: var(--indigo);
+      color: #fff;
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .action-btn.green { background: var(--forest); }
+    .action-btn.red { background: var(--vermilion); }
+    .action-btn.outline { background: var(--card); color: var(--ink); }
+    .action-btn.sm { height: 34px; padding: 0 11px; font-size: 11.5px; }
+    .action-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .list-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border: 1.5px solid var(--ink);
+      border-radius: 9px;
+      background: #fff;
+    }
+
+    .list-card-info {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .list-card-name {
+      font-weight: 700;
+      font-size: 14px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .list-card-sub {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 11px;
+      color: var(--ink-soft);
+    }
+
+    .status-tag {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 4px;
+      text-transform: uppercase;
+    }
+
+    .status-tag.online { background: var(--forest-soft); color: var(--forest); }
+    .status-tag.busy { background: var(--brass-soft); color: #8c5c06; }
+    .status-tag.offline { background: var(--paper-deep); color: var(--ink-soft); }
+
+    .empty-state {
+      text-align: center;
+      padding: 22px 14px;
+      border: 1.5px dashed rgba(24, 22, 20, 0.24);
+      border-radius: 10px;
+      background: var(--paper);
+      font-size: 13px;
+      color: var(--ink-soft);
+      line-height: 1.5;
+    }
+
+    .id-showcase {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 14px;
+      border: 2px solid var(--ink);
+      border-radius: 10px;
+      background: var(--paper);
+    }
+
+    .id-showcase-num {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+    }
+
+    /* =========================================================================
+       MULTIPLAYER LOBBY SCREEN (2–5 PLAYERS + 10s AUTO COUNTDOWN)
+    ========================================================================= */
+    #lobby-screen {
+      position: fixed;
+      inset: 0;
+      z-index: 120;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      background: var(--paper);
+      padding: calc(16px + env(safe-area-inset-top)) 14px calc(28px + env(safe-area-inset-bottom));
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+    }
+
+    .lobby-card {
+      width: 100%;
+      max-width: 720px;
+      background: var(--card);
+      border: 2px solid var(--ink);
+      border-radius: 16px;
+      box-shadow: 6px 6px 0 var(--ink);
+      padding: 22px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .lobby-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      border-bottom: 2px solid var(--ink);
+      padding-bottom: 12px;
+    }
+
+    .lobby-header h2 {
+      font-family: 'Fraunces', serif;
+      font-size: clamp(22px, 4vw, 28px);
+      font-weight: 800;
+    }
+
+    .countdown-banner {
+      padding: 14px 16px;
+      border: 2px solid var(--ink);
+      border-radius: 10px;
+      background: var(--forest);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      animation: pulseBorder 1s infinite alternate;
+    }
+
+    @keyframes pulseBorder {
+      from { box-shadow: 0 0 0 0 rgba(27, 89, 65, 0.35); }
+      to { box-shadow: 0 0 0 6px rgba(27, 89, 65, 0.12); }
+    }
+
+    .countdown-num {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 30px;
+      font-weight: 700;
+      line-height: 1;
+      color: var(--brass-bright);
+    }
+
+    .lobby-slots {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .player-slot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 11px 13px;
+      border: 2px solid var(--ink);
+      border-radius: 9px;
+      background: #fff;
+    }
+
+    .player-slot.empty {
+      border: 1.5px dashed rgba(24, 22, 20, 0.28);
+      background: var(--paper);
+      color: var(--ink-soft);
+      font-size: 12.5px;
+      font-family: 'IBM Plex Mono', monospace;
+    }
+
+    .ready-pill {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 5px;
+      border: 1.5px solid var(--ink);
+      text-transform: uppercase;
+    }
+
+    .ready-pill.is-ready { background: var(--forest-soft); color: var(--forest); border-color: var(--forest); }
+    .ready-pill.waiting { background: var(--paper-deep); color: var(--ink-soft); }
+
+    .round-picker {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 10px 12px;
+      border: 1.5px solid var(--ink);
+      border-radius: 9px;
+      background: var(--paper);
+    }
+
+    .seg-group {
+      display: flex;
+      gap: 5px;
+    }
+
+    .seg-btn {
+      padding: 5px 10px;
+      border: 1.5px solid var(--ink);
+      border-radius: 5px;
+      background: var(--card);
+      color: var(--ink);
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .seg-btn.active { background: var(--ink); color: var(--paper); }
+    .seg-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .lobby-invite-box {
+      border-top: 1.5px dashed rgba(24, 22, 20, 0.24);
+      padding-top: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .lobby-footer-btns {
+      display: grid;
+      grid-template-columns: 1.4fr 0.6fr;
+      gap: 10px;
+    }
+
+    .btn-ready {
+      min-height: 50px;
+      border: 2px solid var(--ink);
+      border-radius: 9px;
+      box-shadow: var(--shadow-sm);
+      background: var(--forest);
+      color: #fff;
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      cursor: pointer;
+    }
+
+    .btn-ready.cancel {
+      background: var(--brass);
+    }
+
+    /* =========================================================================
+       2. GAMEPLAY SCREEN — LIVE 360° STREET VIEW
+    ========================================================================= */
+    #game-screen {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      height: 100dvh;
+      background: #111;
+      overflow: hidden;
+    }
+
+    #streetview-frame {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      height: 100dvh;
+      border: 0;
+      z-index: 1;
+      background: #171513;
+    }
+
+    #sv-loader {
+      position: fixed;
+      inset: 0;
+      z-index: 8;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      background: var(--hud-bg);
+      color: var(--hud-text);
+      pointer-events: none;
+      transition: opacity 0.32s ease;
+    }
+
+    #sv-loader.fade-out { opacity: 0; }
+
+    .compass-ring {
+      width: 40px;
+      height: 40px;
+      border: 2.5px solid var(--hud-border);
+      border-top-color: var(--brass-bright);
+      border-radius: 50%;
+      animation: spin 0.72s linear infinite;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Top-Left Spoiler Mask (Desktop/iPad) / Unified Bar (Mobile Portrait) */
+    #hud-top-mask {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 340px;
+      height: 112px;
+      z-index: 20;
+      background: var(--hud-bg);
+      color: var(--hud-text);
+      border-right: 1.5px solid var(--hud-border);
+      border-bottom: 1.5px solid var(--hud-border);
+      border-bottom-right-radius: 13px;
+      padding: 12px 15px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.58);
+      user-select: none;
+    }
+
+    .mask-row-1 {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .mask-brand {
+      font-family: 'Fraunces', serif;
+      font-size: 16px;
+      font-weight: 800;
+    }
+
+    .mask-pill {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      padding: 3px 8px;
+      border-radius: 4px;
+      background: var(--vermilion);
+      color: #fff;
+    }
+
+    .world-theme .mask-pill { background: var(--forest); }
+    .mp-theme .mask-pill { background: var(--indigo); }
+
+    .mask-row-2 {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .hud-round { font-family: 'IBM Plex Mono', monospace; font-size: 14px; font-weight: 700; }
+    .hud-score { font-family: 'IBM Plex Mono', monospace; font-size: 13.5px; font-weight: 700; color: var(--brass-bright); }
+
+    .round-pips { display: flex; gap: 5px; }
+    .round-pip { flex: 1; height: 5px; border-radius: 2px; background: #2e2a25; }
+    .round-pip.done { background: #3fa97e; }
+    .round-pip.failed { background: #8f3523; }
+    .round-pip.active { background: var(--brass-bright); }
+
+    .mobile-bar-actions { display: none; }
+
+    /* Desktop / Tablet Top-Right Action Bar */
+    #hud-desktop-actions {
+      position: fixed;
+      top: 12px;
+      right: 12px;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .inst-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      padding: 9px 12px;
+      border-radius: 8px;
+      border: 1.5px solid var(--hud-border);
+      background: var(--hud-bg);
+      color: var(--hud-text);
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.48);
+    }
+
+    .inst-btn:hover { background: var(--hud-panel); border-color: var(--brass-bright); }
+    .inst-btn.mp-status-btn { border-color: #6b88c9; background: #171f33; }
+    .inst-btn.quit:hover { border-color: var(--vermilion); color: #fca5a5; }
+
+    /* =========================================================================
+       LIVE MULTIPLAYER STATUS DRAWER (ON-DEMAND, NON-DISTURBING)
+    ========================================================================= */
+    #mp-status-popover {
+      position: fixed;
+      top: 62px;
+      right: 12px;
+      z-index: 45;
+      width: 320px;
+      max-width: calc(100vw - 24px);
+      background: var(--card);
+      color: var(--ink);
+      border: 2px solid var(--ink);
+      border-radius: 12px;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+      overflow: hidden;
+    }
+
+    .mp-pop-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 12px;
+      background: var(--paper-deep);
+      border-bottom: 1.5px solid var(--ink);
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+
+    .mp-pop-body {
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      max-height: 55dvh;
+      overflow-y: auto;
+    }
+
+    .mp-player-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      border: 1.5px solid var(--ink);
+      border-radius: 8px;
+      background: #fff;
+    }
+
+    .mp-player-row.is-me { background: var(--indigo-soft); }
+    .mp-player-row.finished { background: var(--forest-soft); border-color: var(--forest); }
+    .mp-player-row.out { background: #f8ece9; border-color: #b93822; opacity: 0.85; }
+
+    .lives-hearts {
+      font-size: 12px;
+      letter-spacing: 1px;
+      color: var(--vermilion);
+    }
+
+    .lives-hearts .dead { color: #d6cec2; }
+
+    .rank-chip {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 3px 7px;
+      border-radius: 4px;
+      background: var(--forest);
+      color: #fff;
+    }
+
+    .rank-chip.out { background: var(--vermilion); }
+
+    /* Non-intrusive Waiting Banner (when you already guessed in a 3-5 player game) */
+    #mp-spectate-banner {
+      position: fixed;
+      left: 50%;
+      transform: translateX(-50%);
+      bottom: calc(18px + env(safe-area-inset-bottom));
+      z-index: 35;
+      background: var(--forest);
+      color: #fff;
+      border: 2px solid var(--ink);
+      border-radius: 10px;
+      padding: 12px 18px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 13.5px;
+      font-weight: 700;
+      max-width: calc(100vw - 24px);
+    }
+
+    /* =========================================================================
+       3. CITY GUESS PANEL (5-TRY INPUT + LIVE SUGGESTIONS)
+    ========================================================================= */
+    #mobile-guess-fab { display: none; }
+
+    #guess-panel {
+      position: fixed;
+      right: 14px;
+      bottom: 14px;
+      z-index: 30;
+      width: 390px;
+      max-width: calc(100vw - 28px);
+      background: var(--card);
+      color: var(--ink);
+      border: 2px solid var(--ink);
+      border-radius: 13px;
+      box-shadow: 0 18px 46px rgba(0, 0, 0, 0.56);
+      display: flex;
+      flex-direction: column;
+      overflow: visible;
+      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), width 0.2s ease;
+    }
+
+    #guess-panel.collapsed { width: 265px; }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 11px 13px;
+      background: var(--paper-deep);
+      border-bottom: 1.5px solid var(--ink);
+      border-top-left-radius: 11px;
+      border-top-right-radius: 11px;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    #guess-panel.collapsed .panel-header { border-bottom: none; border-radius: 11px; }
+
+    .panel-title-wrap { display: flex; align-items: center; gap: 8px; }
+    .panel-title { font-family: 'IBM Plex Mono', monospace; font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; }
+
+    .tries-badge {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 4px;
+      background: var(--ink);
+      color: var(--paper);
+    }
+
+    .panel-hdr-btns { display: flex; align-items: center; gap: 6px; }
+
+    .mini-ctrl {
+      width: 28px;
+      height: 28px;
+      border-radius: 6px;
+      border: 1.5px solid var(--ink);
+      background: var(--card);
+      color: var(--ink);
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .mini-ctrl:hover { background: var(--ink); color: var(--card); }
+    .mobile-close-sheet { display: none; }
+
+    .panel-body {
+      padding: 12px 13px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    #guess-panel.collapsed .panel-body { display: none; }
+
+    .tries-track { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+
+    .try-slot {
+      height: 24px;
+      border: 1.5px solid rgba(24, 22, 20, 0.25);
+      border-radius: 5px;
+      background: var(--paper);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 10.5px;
+      font-weight: 700;
+      color: var(--ink-soft);
+    }
+
+    .try-slot.current { border-color: var(--ink); background: #fff; color: var(--ink); box-shadow: inset 0 -2px 0 var(--vermilion); }
+    .world-theme .try-slot.current { box-shadow: inset 0 -2px 0 var(--forest); }
+    .mp-theme .try-slot.current { box-shadow: inset 0 -2px 0 var(--indigo); }
+    .try-slot.wrong { border-color: #b93822; background: #fae3da; color: #9c2b17; }
+
+    .search-box { position: relative; width: 100%; }
+    .input-row { display: flex; gap: 7px; align-items: stretch; }
+    .input-wrap { position: relative; flex: 1; }
+
+    #city-search {
+      width: 100%;
+      height: 44px;
+      padding: 0 32px 0 12px;
+      border: 2px solid var(--ink);
+      border-radius: 8px;
+      background: #fff;
+      color: var(--ink);
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 14.5px;
+      font-weight: 600;
+      outline: none;
+    }
+
+    #city-search:focus { border-color: var(--vermilion); box-shadow: 0 0 0 2px rgba(201, 68, 34, 0.18); }
+    .world-theme #city-search:focus { border-color: var(--forest); box-shadow: 0 0 0 2px rgba(27, 89, 65, 0.18); }
+    .mp-theme #city-search:focus { border-color: var(--indigo); box-shadow: 0 0 0 2px rgba(44, 67, 115, 0.18); }
+    #city-search::placeholder { color: #8c8274; font-weight: 400; }
+
+    .clear-x {
+      position: absolute;
+      right: 7px;
+      top: 50%;
+      transform: translateY(-50%);
+      border: none;
+      background: transparent;
+      color: var(--ink-soft);
+      font-size: 15px;
+      padding: 4px;
+      cursor: pointer;
+    }
+
+    #btn-submit-guess {
+      padding: 0 16px;
+      min-width: 84px;
+      border: 2px solid var(--ink);
+      border-radius: 8px;
+      background: var(--vermilion);
+      color: #fff;
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 13.5px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      box-shadow: var(--shadow-sm);
+      cursor: pointer;
+    }
+
+    .world-theme #btn-submit-guess { background: var(--forest); }
+    .mp-theme #btn-submit-guess { background: var(--indigo); }
+    #btn-submit-guess:disabled { opacity: 0.4; background: #8a8073; box-shadow: none; cursor: not-allowed; }
+
+    #autocomplete-list {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: calc(100% + 6px);
+      max-height: 225px;
+      overflow-y: auto;
+      background: #fff;
+      border: 2px solid var(--ink);
+      border-radius: 9px;
+      box-shadow: 0 -12px 28px rgba(0, 0, 0, 0.28);
+      z-index: 60;
+    }
+
+    .ac-meta {
+      padding: 6px 11px;
+      background: var(--paper);
+      border-bottom: 1px solid var(--ink-faint);
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: var(--ink-soft);
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .ac-item {
+      padding: 9px 11px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      font-size: 13.5px;
+      border-bottom: 1px solid var(--ink-faint);
+      cursor: pointer;
+    }
+
+    .ac-item:last-child { border-bottom: none; }
+    .ac-item:hover, .ac-item.active { background: var(--vermilion-soft); }
+    .world-theme .ac-item:hover, .world-theme .ac-item.active { background: var(--forest-soft); }
+    .mp-theme .ac-item:hover, .mp-theme .ac-item.active { background: var(--indigo-soft); }
+    .ac-item.used { opacity: 0.45; cursor: not-allowed; background: #f5f2ec; }
+    .ac-city { font-weight: 700; color: var(--ink); }
+    .ac-region { font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: var(--ink-soft); text-align: right; }
+
+    .helper-line { font-size: 11.5px; color: var(--ink-soft); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .helper-line .err { color: var(--vermilion); font-weight: 700; }
+
+    #guess-history { display: flex; flex-direction: column; gap: 6px; max-height: 175px; overflow-y: auto; }
+
+    .guess-empty-tip {
+      padding: 10px 11px;
+      border: 1.5px dashed rgba(24, 22, 20, 0.22);
+      border-radius: 7px;
+      background: var(--paper);
+      font-size: 12px;
+      line-height: 1.45;
+      color: var(--ink-soft);
+    }
+
+    .guess-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      border: 1.5px solid var(--ink);
+      border-radius: 7px;
+      background: #fff;
+      font-size: 12.5px;
+    }
+
+    .guess-row-left { display: flex; flex-direction: column; min-width: 0; }
+    .guess-row-city { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .guess-row-sub { font-size: 10.5px; color: var(--ink-soft); font-family: 'IBM Plex Mono', monospace; }
+    .guess-row-right { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+
+    .clue-pill {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 7px;
+      border-radius: 4px;
+      border: 1px solid rgba(24, 22, 20, 0.2);
+      background: var(--paper);
+    }
+
+    .clue-pill.hot { background: #fde68a; border-color: #b45309; color: #78350f; }
+    .clue-pill.same-region { background: var(--forest-soft); border-color: var(--forest); color: var(--forest); }
+
+    /* =========================================================================
+       4. POST-ROUND / MULTIPLAYER RESULT MODAL
+    ========================================================================= */
+    #round-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 75;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+      background: rgba(20, 19, 17, 0.85);
+    }
+
+    .ticket-card {
+      width: 100%;
+      max-width: 680px;
+      max-height: 92dvh;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      background: var(--card);
+      color: var(--ink);
+      border: 2px solid var(--ink);
+      border-radius: 14px;
+      box-shadow: 6px 6px 0 var(--ink);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .ticket-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      flex-wrap: wrap;
+      border-bottom: 1.5px dashed rgba(24, 22, 20, 0.24);
+      padding-bottom: 12px;
+    }
+
+    .ticket-verdict {
+      display: inline-block;
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      padding: 3px 8px;
+      border-radius: 4px;
+      margin-bottom: 5px;
+    }
+
+    .ticket-verdict.won { background: var(--forest-soft); color: var(--forest); border: 1px solid var(--forest); }
+    .ticket-verdict.lost { background: var(--vermilion-soft); color: var(--vermilion); border: 1px solid var(--vermilion); }
+
+    .ticket-city { font-family: 'Fraunces', serif; font-size: clamp(1.35rem, 4vw, 1.85rem); font-weight: 800; line-height: 1.12; }
+    .ticket-coords { font-family: 'IBM Plex Mono', monospace; font-size: 11.5px; color: var(--ink-soft); margin-top: 4px; }
+
+    .ticket-score-stamp { background: var(--paper-deep); border: 2px solid var(--ink); border-radius: 8px; padding: 8px 13px; text-align: right; }
+    .ticket-score-num { font-family: 'IBM Plex Mono', monospace; font-size: 24px; font-weight: 700; color: var(--forest); line-height: 1; }
+    .ticket-score-num.zero { color: var(--vermilion); }
+    .ticket-score-max { font-family: 'IBM Plex Mono', monospace; font-size: 10px; color: var(--ink-soft); margin-top: 3px; }
+
+    #result-map { width: 100%; height: 220px; border: 1.5px solid var(--ink); border-radius: 10px; background: #dfe5e0; }
+
+    .ticket-metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .metric-cell { background: var(--paper); border: 1.5px solid var(--ink); border-radius: 8px; padding: 9px 11px; }
+    .metric-lbl { font-family: 'IBM Plex Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-soft); margin-bottom: 3px; }
+    .metric-val { font-family: 'IBM Plex Mono', monospace; font-size: 14px; font-weight: 700; }
+
+    /* Multiplayer Standings Table inside Round Modal */
+    .mp-podium-list {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .podium-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 12px;
+      border: 1.5px solid var(--ink);
+      border-radius: 8px;
+      background: #fff;
+      font-size: 13.5px;
+    }
+
+    .podium-row.first { background: var(--brass-soft); border-color: var(--brass); }
+    .podium-row.loser { background: var(--vermilion-soft); border-color: var(--vermilion); }
+
+    .btn-ink {
+      width: 100%;
+      min-height: 48px;
+      border: 2px solid var(--ink);
+      border-radius: 8px;
+      background: var(--ink);
+      color: var(--paper);
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      cursor: pointer;
+    }
+
+    .btn-ink:hover { background: #2c2824; }
+    .btn-ink:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .btn-outline {
+      width: 100%;
+      min-height: 48px;
+      border: 2px solid var(--ink);
+      border-radius: 8px;
+      background: var(--card);
+      color: var(--ink);
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 14px;
+      font-weight: 700;
+      text-transform: uppercase;
+      cursor: pointer;
+    }
+
+    .btn-outline:hover { background: var(--paper-deep); }
+
+    /* =========================================================================
+       5. FINAL SUMMARY SCREEN
+    ========================================================================= */
+    #summary-screen {
+      position: fixed;
+      inset: 0;
+      z-index: 85;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      background: var(--paper);
+      padding: calc(18px + env(safe-area-inset-top)) 14px calc(30px + env(safe-area-inset-bottom));
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+    }
+
+    .summary-sheet {
+      width: 100%;
+      max-width: 780px;
+      background: var(--card);
+      border: 2px solid var(--ink);
+      border-radius: 16px;
+      box-shadow: 6px 6px 0 var(--ink);
+      padding: 24px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .summary-hero { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+
+    .passport-stamp {
+      display: inline-block;
+      padding: 6px 16px;
+      border: 2.5px solid var(--vermilion);
+      border-radius: 6px;
+      color: var(--vermilion);
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      transform: rotate(-1.5deg);
+    }
+
+    .new-pb-badge { font-family: 'IBM Plex Mono', monospace; font-size: 11px; font-weight: 700; background: var(--forest); color: #fff; padding: 3px 10px; border-radius: 4px; }
+    .final-score-big { font-family: 'Fraunces', serif; font-size: clamp(2.4rem, 7vw, 3.6rem); font-weight: 900; line-height: 1; }
+    .final-score-big span { font-family: 'IBM Plex Mono', monospace; font-size: 16px; font-weight: 500; color: var(--ink-soft); }
+
+    #summary-map { width: 100%; height: 220px; border: 1.5px solid var(--ink); border-radius: 10px; background: #dfe5e0; }
+
+    .log-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .log-table th { text-align: left; padding: 8px 6px; font-family: 'IBM Plex Mono', monospace; font-size: 10.5px; text-transform: uppercase; color: var(--ink-soft); border-bottom: 2px solid var(--ink); }
+    .log-table td { padding: 10px 6px; border-bottom: 1px dashed rgba(24, 22, 20, 0.22); vertical-align: top; }
+    .log-table tr:last-child td { border-bottom: none; }
+
+    .summary-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+    .atlas-pin { width: 16px; height: 16px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55); }
+    .pin-guess { background: var(--vermilion); }
+    .pin-actual { background: var(--forest); box-shadow: 0 0 0 5px rgba(27, 89, 65, 0.32), 0 2px 8px rgba(0, 0, 0, 0.55); }
+
+    /* =========================================================================
+       RESPONSIVE BREAKPOINTS: TABLET / IPAD / MOBILE PORTRAIT / LANDSCAPE
+    ========================================================================= */
+    @media (max-width: 900px) {
+      .hero-block { grid-template-columns: 1fr; gap: 14px; }
+      .mp-featured-grid { grid-template-columns: 1fr; gap: 14px; }
+      #guess-panel { width: 350px; }
+    }
+
+    @media (max-width: 680px) {
+      .mode-grid { grid-template-columns: 1fr; gap: 15px; }
+      .ticket-metrics { grid-template-columns: 1fr; }
+      .summary-btns { grid-template-columns: 1fr; }
+      .lobby-footer-btns { grid-template-columns: 1fr; }
+      .tab-btn { font-size: 11px; padding: 9px 4px; }
+
+      #hud-top-mask {
+        top: 0;
+        left: 0;
+        right: 0;
+        width: 100%;
+        height: auto;
+        min-height: 100px;
+        border-right: none;
+        border-bottom: 1.5px solid var(--hud-border);
+        border-radius: 0;
+        padding: calc(8px + env(safe-area-inset-top)) 12px 9px;
+        gap: 6px;
+      }
+
+      #hud-desktop-actions { display: none; }
+
+      .mobile-bar-actions {
+        display: grid;
+        grid-template-columns: 1fr 1.2fr 0.78fr 0.8fr;
+        gap: 6px;
+      }
+
+      .mob-btn {
+        padding: 6px 5px;
+        border-radius: 6px;
+        border: 1px solid var(--hud-border);
+        background: var(--hud-panel);
+        color: var(--hud-text);
+        font-family: 'Space Grotesk', sans-serif;
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+        text-align: center;
+        white-space: nowrap;
+      }
+
+      .mob-btn.mp-hl { background: #1d2944; border-color: #6b88c9; color: #dbeafe; }
+      .mob-btn.quit { color: #fca5a5; border-color: rgba(201, 68, 34, 0.55); }
+
+      #mp-status-popover {
+        top: calc(108px + env(safe-area-inset-top));
+        left: 12px;
+        right: 12px;
+        width: auto;
+      }
+
+      #toast-container {
+        top: calc(108px + env(safe-area-inset-top));
+      }
+
+      #mobile-guess-fab {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        position: fixed;
+        left: 50%;
+        transform: translateX(-50%);
+        bottom: calc(16px + env(safe-area-inset-bottom));
+        z-index: 26;
+        padding: 13px 22px;
+        border-radius: 999px;
+        border: 2px solid var(--ink);
+        background: var(--card);
+        color: var(--ink);
+        font-family: 'Space Grotesk', sans-serif;
+        font-size: 13.5px;
+        font-weight: 800;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.52), var(--shadow-sm);
+        cursor: pointer;
+        white-space: nowrap;
+      }
+
+      #mobile-guess-fab.sheet-is-open { display: none; }
+
+      #guess-panel,
+      #guess-panel.collapsed {
+        left: 0;
+        right: 0;
+        bottom: 0;
+        width: 100%;
+        max-width: 100%;
+        max-height: 76dvh;
+        border-left: none;
+        border-right: none;
+        border-bottom: none;
+        border-radius: 16px 16px 0 0;
+        transform: translateY(108%);
+        padding-bottom: env(safe-area-inset-bottom);
+        overflow-y: auto;
+      }
+
+      #guess-panel.mobile-open { transform: translateY(0%); }
+      #guess-panel.collapsed .panel-body { display: flex; }
+      .desktop-only-ctrl { display: none; }
+
+      .mobile-close-sheet {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 5px 10px;
+        border-radius: 6px;
+        border: 1.5px solid var(--ink);
+        background: var(--card);
+        color: var(--ink);
+        font-size: 11.5px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      #autocomplete-list {
+        bottom: auto;
+        top: calc(100% + 5px);
+        max-height: 180px;
+        box-shadow: 0 12px 26px rgba(0, 0, 0, 0.25);
+      }
+
+      #guess-history { max-height: 145px; }
+    }
+
+    @media (max-height: 500px) and (orientation: landscape) {
+      #hud-top-mask {
+        width: 315px;
+        right: auto;
+        min-height: 92px;
+        height: 96px;
+        border-right: 1.5px solid var(--hud-border);
+        border-bottom-right-radius: 12px;
+        padding: 8px 12px;
+      }
+
+      .mobile-bar-actions { display: none; }
+      #hud-desktop-actions { display: flex; top: 8px; right: 8px; gap: 5px; }
+      .inst-btn { padding: 7px 10px; font-size: 11.5px; }
+
+      #mp-status-popover { top: 52px; right: 8px; left: auto; width: 290px; }
+      #toast-container { top: 10px; }
+
+      #mobile-guess-fab {
+        display: flex;
+        left: auto;
+        right: 12px;
+        transform: none;
+        bottom: 12px;
+        padding: 10px 18px;
+        font-size: 12.5px;
+      }
+
+      #guess-panel,
+      #guess-panel.collapsed {
+        left: auto;
+        right: 10px;
+        bottom: 10px;
+        width: 350px;
+        max-height: calc(100dvh - 58px);
+        border: 2px solid var(--ink);
+        border-radius: 12px;
+        transform: translateY(120%);
+      }
+
+      #guess-panel.mobile-open { transform: translateY(0%); }
+      #guess-history { max-height: 85px; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- LIVE TOAST CONTAINER -->
+  <div id="toast-container"></div>
+
+  <!-- =======================================================================
+       1. LANDING SCREEN
+  ======================================================================== -->
+  <section id="landing-screen">
+    <div class="atlas-shell">
+      <!-- Top Bar: Profile ID + Friends + Notifications -->
+      <div class="atlas-topbar">
+        <div class="profile-chip" onclick="openSocialModal('profile')" title="Edit Profile Name & Copy Player ID">
+          <span class="p2p-dot" id="p2p-status-dot"></span>
+          <span class="profile-name-txt" id="top-profile-name">Explorer</span>
+          <span class="profile-id-pill" id="top-profile-id">#-----</span>
+          <span style="font-size: 12px; color: var(--ink-soft);">✎</span>
+        </div>
+
+        <div class="topbar-social-btns">
+          <button class="nav-pill-btn" onclick="openSocialModal('friends')">
+            <span>👥 Friends</span>
+            <span class="badge-count green" id="online-friends-badge">0</span>
+          </button>
+          <button class="nav-pill-btn" onclick="openSocialModal('add')">
+            <span>＋ Add ID</span>
+          </button>
+          <button class="nav-pill-btn" onclick="openSocialModal('notifs')">
+            <span>🔔 Alerts</span>
+            <span class="badge-count hidden" id="notif-badge">0</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="hero-block">
+        <div>
+          <h1 class="hero-title">ROADBOOK<span class="dot">.</span></h1>
+          <p class="hero-desc">
+            Drop onto a random live Street View road inside a real city. Roam 360°, read signboards, and guess the exact city within <strong>5 lives</strong>—solo or head-to-head with up to 5 friends.
+          </p>
+        </div>
+
+        <div class="record-ledger">
+          <div class="ledger-title">Personal Field Records</div>
+          <div class="ledger-row">
+            <span>🇮🇳 India Best</span>
+            <strong id="hs-india">0</strong>
+          </div>
+          <div class="ledger-row">
+            <span>🌍 World Best</span>
+            <strong id="hs-world">0</strong>
+          </div>
+          <div class="ledger-row">
+            <span>⚔️ P2P Wins</span>
+            <strong id="stat-mp-wins">0</strong>
+          </div>
+        </div>
+      </div>
+
+      <div class="mode-grid">
+        <!-- India Solo -->
+        <article class="mode-card india">
+          <div>
+            <div class="mode-ribbon">
+              <span class="edition-tag">🇮🇳 India Solo</span>
+              <span class="mono" style="font-size: 11px; color: var(--ink-soft);">28 STATES + 5 UTs</span>
+            </div>
+            <h2>All India Cities</h2>
+            <p>
+              Road-snapped random urban drops across every Indian state &amp; union territory. 5 cities, 5 lives each.
+            </p>
+          </div>
+          <div class="mode-specs">
+            <span id="india-city-count">125+ Cities</span>
+            <span>Live Road Snap</span>
+            <span>5 Lives / City</span>
+          </div>
+          <button class="btn-launch" onclick="startSoloGame('india')">Play India Solo →</button>
+        </article>
+
+        <!-- International Solo -->
+        <article class="mode-card world">
+          <div>
+            <div class="mode-ribbon">
+              <span class="edition-tag">🌍 World Solo</span>
+              <span class="mono" style="font-size: 11px; color: var(--ink-soft);">6 CONTINENTS</span>
+            </div>
+            <h2>International Cities</h2>
+            <p>
+              Road-snapped random drops across iconic global cities from Tokyo and Istanbul to Paris, Rio, and New York.
+            </p>
+          </div>
+          <div class="mode-specs">
+            <span id="world-city-count">74 Cities</span>
+            <span>Live Road Snap</span>
+            <span>5 Lives / City</span>
+          </div>
+          <button class="btn-launch" onclick="startSoloGame('world')">Play World Solo →</button>
+        </article>
+
+        <!-- India Serverless P2P Multiplayer -->
+        <article class="mode-card mp-featured">
+          <div class="mp-featured-grid">
+            <div>
+              <div class="mode-ribbon">
+                <span class="edition-tag">⚔️ Serverless P2P Multiplayer</span>
+                <span class="mono" style="font-size: 11px; color: var(--indigo); font-weight: 700;">INDIA EDITION ONLY • 2–5 PLAYERS</span>
+              </div>
+              <h2>Battle Friends on the Same Street</h2>
+              <p>
+                Add friends by their 5-digit ID, invite online friends to a lobby, click Ready for a 10-second launch, and race to guess the exact Indian city first. Last player remaining automatically loses!
+              </p>
+            </div>
+            <div class="mp-cta-stack">
+              <button class="btn-launch" onclick="createMultiplayerLobby()">Create India Lobby →</button>
+              <button class="btn-outline-sm" onclick="openSocialModal('friends')">Invite / Manage Friends</button>
+            </div>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- =======================================================================
+       SOCIAL MODAL (FRIENDS / ADD BY ID / NOTIFICATIONS / PROFILE)
+  ======================================================================== -->
+  <div id="social-modal" class="overlay-backdrop hidden">
+    <div class="dialog-card">
+      <div class="dialog-head">
+        <h3>Player Network</h3>
+        <button class="dialog-close" onclick="closeSocialModal()">✕</button>
+      </div>
+
+      <div class="tab-bar">
+        <button class="tab-btn active" data-tab="friends" onclick="switchSocialTab('friends')">Friends</button>
+        <button class="tab-btn" data-tab="add" onclick="switchSocialTab('add')">Add ID</button>
+        <button class="tab-btn" data-tab="notifs" onclick="switchSocialTab('notifs')">
+          Alerts <span class="badge-count hidden" id="tab-notif-badge">0</span>
+        </button>
+        <button class="tab-btn" data-tab="profile" onclick="switchSocialTab('profile')">Profile</button>
+      </div>
+
+      <div class="dialog-body">
+        <!-- Tab 1: Friends List -->
+        <div id="tab-friends" class="social-tab-pane">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+            <span class="field-label">Your Friends (Live P2P Status)</span>
+            <button class="action-btn outline sm" onclick="pingAllFriends(true)">↻ Refresh</button>
+          </div>
+          <div id="friends-list-container" style="display:flex; flex-direction:column; gap:8px;"></div>
+        </div>
+
+        <!-- Tab 2: Search & Add by ID -->
+        <div id="tab-add" class="social-tab-pane hidden">
+          <div class="field-group">
+            <label class="field-label" for="friend-id-input">Enter Friend's 5-Digit Player ID</label>
+            <div class="inline-form">
+              <input
+                type="text"
+                id="friend-id-input"
+                class="text-field mono"
+                placeholder="e.g. 48291"
+                maxlength="5"
+                inputmode="numeric"
+              />
+              <button class="action-btn" id="btn-send-req" onclick="sendFriendRequestById()">Send Request</button>
+            </div>
+            <div id="add-id-feedback" style="font-size:12.5px; color:var(--ink-soft); margin-top:4px;">
+              Both players must have ROADBOOK open to exchange a serverless P2P friend request.
+            </div>
+          </div>
+
+          <div class="field-group" style="margin-top:8px;">
+            <span class="field-label">Share Your Own ID</span>
+            <div class="id-showcase">
+              <div>
+                <div style="font-size:11px; color:var(--ink-soft);">YOUR PLAYER ID</div>
+                <div class="id-showcase-num" id="add-tab-my-id">-----</div>
+              </div>
+              <button class="action-btn outline sm" onclick="copyMyPlayerId()">Copy ID</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 3: Notifications (Friend Requests + Game Invites) -->
+        <div id="tab-notifs" class="social-tab-pane hidden">
+          <span class="field-label" style="display:block; margin-bottom:8px;">Pending Requests &amp; Match Invites</span>
+          <div id="notifs-list-container" style="display:flex; flex-direction:column; gap:8px;"></div>
+        </div>
+
+        <!-- Tab 4: Profile -->
+        <div id="tab-profile" class="social-tab-pane hidden">
+          <div class="field-group">
+            <label class="field-label" for="profile-name-input">Display Name (Shown In-Game)</label>
+            <div class="inline-form">
+              <input
+                type="text"
+                id="profile-name-input"
+                class="text-field"
+                placeholder="Enter your name..."
+                maxlength="18"
+              />
+              <button class="action-btn green" onclick="saveProfileName()">Save</button>
+            </div>
+            <div style="font-size:12px; color:var(--ink-soft);">
+              Example alert when you win: <strong id="profile-name-preview">"Explorer guessed!"</strong>
+            </div>
+          </div>
+
+          <div class="field-group" style="margin-top:10px;">
+            <span class="field-label">Your Permanent Device ID</span>
+            <div class="id-showcase">
+              <div>
+                <div style="font-size:11px; color:var(--ink-soft);" id="profile-p2p-status">Connecting P2P...</div>
+                <div class="id-showcase-num" id="profile-tab-my-id">-----</div>
+              </div>
+              <button class="action-btn outline sm" onclick="copyMyPlayerId()">Copy ID</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =======================================================================
+       MULTIPLAYER LOBBY SCREEN (INDIA EDITION • 2–5 PLAYERS)
+  ======================================================================== -->
+  <section id="lobby-screen" class="hidden">
+    <div class="lobby-card">
+      <div class="lobby-header">
+        <div>
+          <span class="edition-tag" style="background:var(--indigo-soft); color:var(--indigo); display:inline-block; margin-bottom:6px;">
+            🇮🇳 INDIA P2P LOBBY • MAX 5 PLAYERS
+          </span>
+          <h2 id="lobby-title">Match Lobby</h2>
+          <div class="mono" style="font-size:11.5px; color:var(--ink-soft);" id="lobby-host-label">
+            Host: —
+          </div>
+        </div>
+        <button class="action-btn outline sm" onclick="openSocialModal('add')">＋ Add Friend</button>
+      </div>
+
+      <!-- 10-Second Auto Countdown Banner -->
+      <div id="lobby-countdown-banner" class="countdown-banner hidden">
+        <div>
+          <div class="mono" style="font-size:11px; letter-spacing:0.08em; opacity:0.85;">ALL PLAYERS READY</div>
+          <div style="font-size:15px; font-weight:700;">Dropping into the same Indian city in...</div>
+        </div>
+        <div class="countdown-num" id="lobby-countdown-num">10s</div>
+      </div>
+
+      <!-- Match Length Selector (Host Controlled) -->
+      <div class="round-picker">
+        <div>
+          <div class="field-label">Cities Per Match</div>
+          <div style="font-size:12px; color:var(--ink-soft);">Last player remaining loses each city</div>
+        </div>
+        <div class="seg-group" id="lobby-rounds-group">
+          <button class="seg-btn active" data-rounds="1" onclick="hostSetRounds(1)">1 City</button>
+          <button class="seg-btn" data-rounds="3" onclick="hostSetRounds(3)">3 Cities</button>
+          <button class="seg-btn" data-rounds="5" onclick="hostSetRounds(5)">5 Cities</button>
+        </div>
+      </div>
+
+      <!-- Up to 5 Player Slots -->
+      <div class="lobby-slots" id="lobby-slots"></div>
+
+      <!-- Host Quick-Invite Online Friends -->
+      <div id="lobby-invite-section" class="lobby-invite-box">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <span class="field-label">Invite Online Friends</span>
+          <button class="action-btn outline sm" onclick="pingAllFriends(true)">↻ Refresh Online</button>
+        </div>
+        <div id="lobby-online-friends" style="display:flex; flex-direction:column; gap:7px;"></div>
+      </div>
+
+      <div class="lobby-footer-btns">
+        <button class="btn-ready" id="btn-lobby-ready" onclick="toggleMyReady()">✓ I'm Ready</button>
+        <button class="btn-outline" onclick="leaveMultiplayerLobby()">Leave</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- =======================================================================
+       2. GAMEPLAY SCREEN
+  ======================================================================== -->
+  <section id="game-screen" class="hidden">
+    <div id="sv-loader">
+      <div class="compass-ring"></div>
+      <div class="mono" id="loader-status" style="font-size: 12px; letter-spacing: 0.08em; color: var(--hud-muted);">
+        SNAPPING TO RANDOM CITY ROAD...
+      </div>
+    </div>
+
+    <!-- Real Keyless 360° Google Street View Embed -->
+    <iframe
+      id="streetview-frame"
+      allowfullscreen
+      loading="eager"
+      referrerpolicy="no-referrer-when-downgrade"
+      title="Live 360 Street View"
+    ></iframe>
+
+    <!-- Top-Left Spoiler Mask (Desktop/iPad) / Full-Width Unified Bar (Mobile) -->
+    <header id="hud-top-mask" title="Location info masked">
+      <div class="mask-row-1">
+        <span class="mask-brand">ROADBOOK</span>
+        <span class="mask-pill" id="hud-mode-label">INDIA</span>
+      </div>
+
+      <div class="mask-row-2">
+        <span class="hud-round" id="hud-round-label">ROUND 1 / 5</span>
+        <span class="hud-score" id="hud-score">0 PTS</span>
+      </div>
+
+      <div class="round-pips" id="round-pips">
+        <div class="round-pip active"></div>
+        <div class="round-pip"></div>
+        <div class="round-pip"></div>
+        <div class="round-pip"></div>
+        <div class="round-pip"></div>
+      </div>
+
+      <!-- Mobile Integrated Bar Buttons (Zero Overlap) -->
+      <div class="mobile-bar-actions">
+        <button class="mob-btn" id="mob-reset-btn">↺ Reset</button>
+        <button class="mob-btn" id="mob-second-btn">↻ New Street</button>
+        <button class="mob-btn" id="mob-fs-btn">⛶ Full</button>
+        <button class="mob-btn quit" id="mob-quit-btn">✕ Menu</button>
+      </div>
+    </header>
+
+    <!-- Desktop / Tablet Top-Right Action Bar -->
+    <div id="hud-desktop-actions">
+      <button class="inst-btn mp-status-btn hidden" id="btn-mp-status" title="View live player lives & placements">👥 Status</button>
+      <button class="inst-btn" id="btn-reset-view" title="Return to starting spawn street">↺ Reset</button>
+      <button class="inst-btn" id="btn-reroll-spot" title="Jump to another random street in this same city">↻ New Street</button>
+      <button class="inst-btn" id="btn-fullscreen" title="Toggle Fullscreen">⛶</button>
+      <button class="inst-btn quit" id="btn-quit" title="Exit to Menu">✕ Menu</button>
+    </div>
+
+    <!-- Live Multiplayer Status Popover (Hidden by default — never disturbs Street View) -->
+    <div id="mp-status-popover" class="hidden">
+      <div class="mp-pop-head">
+        <span>Live Match Status</span>
+        <button class="mini-ctrl" style="width:24px; height:24px; font-size:12px;" onclick="toggleMpStatusPopover(false)">✕</button>
+      </div>
+      <div class="mp-pop-body" id="mp-status-list"></div>
+    </div>
+
+    <!-- Waiting Banner (Shown only in 3-5 player MP after you already guessed or ran out of lives) -->
+    <div id="mp-spectate-banner" class="hidden">
+      <span id="mp-spectate-text">🏆 You got 1st Place! Waiting for remaining players...</span>
+      <button class="toast-btn" onclick="toggleMpStatusPopover(true)">👥 Status</button>
+    </div>
+
+    <!-- Mobile Floating Trigger Button -->
+    <button id="mobile-guess-fab">🔍 Guess City (<span id="fab-tries">5</span> lives)</button>
+
+    <!-- 5-Life City Guessing Panel -->
+    <aside id="guess-panel">
+      <div class="panel-header" id="panel-header-toggle">
+        <div class="panel-title-wrap">
+          <span class="panel-title">Type City Name</span>
+          <span class="tries-badge" id="panel-tries-badge">5 / 5 LIVES</span>
+        </div>
+        <div class="panel-hdr-btns" onclick="event.stopPropagation()">
+          <button class="mini-ctrl desktop-only-ctrl" id="btn-collapse-panel" title="Minimize / Expand">–</button>
+          <button class="mobile-close-sheet" id="btn-mobile-close-sheet">✕ View Street</button>
+        </div>
+      </div>
+
+      <div class="panel-body">
+        <div class="tries-track" id="tries-track">
+          <div class="try-slot current">1</div>
+          <div class="try-slot">2</div>
+          <div class="try-slot">3</div>
+          <div class="try-slot">4</div>
+          <div class="try-slot">5</div>
+        </div>
+
+        <div class="search-box">
+          <div class="input-row">
+            <div class="input-wrap">
+              <input
+                type="text"
+                id="city-search"
+                placeholder="Type city name..."
+                autocomplete="off"
+                autocorrect="off"
+                spellcheck="false"
+              />
+              <button class="clear-x hidden" id="btn-clear-search" aria-label="Clear">✕</button>
+            </div>
+            <button id="btn-submit-guess" disabled>Guess</button>
+          </div>
+          <div id="autocomplete-list" class="hidden"></div>
+        </div>
+
+        <div class="helper-line">
+          <span id="input-hint-msg">Pick a suggested city from the game database</span>
+          <span class="mono" id="pts-possible">5,000 pts</span>
+        </div>
+
+        <div id="guess-history">
+          <div class="guess-empty-tip">
+            Roam the street for clues, then type a city above. Wrong guesses reveal <strong>distance</strong> &amp; <strong>compass direction</strong> to the actual city.
+          </div>
+        </div>
+      </div>
+    </aside>
+  </section>
+
+  <!-- =======================================================================
+       3. POST-ROUND REVEAL MODAL (SOLO + MULTIPLAYER ANSWER & PODIUM)
+  ======================================================================== -->
+  <section id="round-modal" class="hidden">
+    <div class="ticket-card">
+      <div class="ticket-head">
+        <div>
+          <span class="ticket-verdict won" id="rm-verdict">SPOT ON • TRY 1 OF 5</span>
+          <div class="ticket-city" id="rm-actual-city">Ahmedabad, Gujarat</div>
+          <div class="ticket-coords" id="rm-actual-coords">This was the answer</div>
+        </div>
+        <div class="ticket-score-stamp" id="rm-score-box">
+          <div class="ticket-score-num" id="rm-points">+5,000</div>
+          <div class="ticket-score-max" id="rm-points-sub">OUT OF 5,000</div>
+        </div>
+      </div>
+
+      <!-- Multiplayer Podium / Placements (shown only in MP) -->
+      <div id="rm-mp-podium" class="mp-podium-list hidden"></div>
+
+      <div id="result-map"></div>
+
+      <div class="ticket-metrics" id="rm-solo-metrics">
+        <div class="metric-cell">
+          <div class="metric-lbl">Lives Used</div>
+          <div class="metric-val" id="rm-tries-used">1 / 5</div>
+        </div>
+        <div class="metric-cell">
+          <div class="metric-lbl">Closest Miss</div>
+          <div class="metric-val" id="rm-closest-miss">Exact!</div>
+        </div>
+        <div class="metric-cell">
+          <div class="metric-lbl">Total Score</div>
+          <div class="metric-val" id="rm-total-score">5,000 pts</div>
+        </div>
+      </div>
+
+      <div id="rm-action-area" style="display:flex; flex-direction:column; gap:8px;">
+        <button class="btn-ink" id="btn-next-round">Next City →</button>
+        <button class="btn-outline hidden" id="btn-rm-leave-mp" onclick="leaveMultiplayerLobby()">Leave Match</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- =======================================================================
+       4. FINAL SUMMARY SCREEN (SOLO)
+  ======================================================================== -->
+  <section id="summary-screen" class="hidden">
+    <div class="summary-sheet">
+      <div class="summary-hero">
+        <div class="passport-stamp" id="sum-rank-badge">GALLI NAVIGATOR</div>
+        <div class="new-pb-badge hidden" id="sum-new-record">★ NEW PERSONAL BEST</div>
+        <div class="final-score-big" id="sum-total-score">20,000 <span>/ 25,000</span></div>
+        <div class="mono" style="font-size: 12px; color: var(--ink-soft);" id="sum-subtitle">
+          INDIA MODE • 5 CITIES COMPLETED
+        </div>
+      </div>
+
+      <div id="summary-map"></div>
+
+      <table class="log-table">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>City</th>
+            <th>Result</th>
+            <th style="text-align: right;">Pts</th>
+          </tr>
+        </thead>
+        <tbody id="sum-table-body"></tbody>
+      </table>
+
+      <div class="summary-btns">
+        <button class="btn-ink" id="btn-play-again">Play Again</button>
+        <button class="btn-outline" id="btn-back-menu">Main Atlas</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Free Leaflet.js Script -->
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+
+  <script>
+    /* =========================================================================
+       CURATED STREET VIEW-VERIFIED CITY DATABASE
+       - INDIA_DB: All 28 Indian States + 5 Major UTs (125+ cities)
+       - WORLD_DB: 74 high-coverage global cities across 6 continents
+    ========================================================================= */
+
+    const INDIA_DB = {
+      "Andhra Pradesh": [
+        { c: "Visakhapatnam", a: "Vizag", r: 2.2, s: [[17.7231, 83.3013], [17.7143, 83.3175], [17.7385, 83.3150]] },
+        { c: "Vijayawada", r: 2.0, s: [[16.5062, 80.6480], [16.5175, 80.6198], [16.5028, 80.6565]] },
+        { c: "Tirupati", r: 1.6, s: [[13.6288, 79.4192], [13.6355, 79.4199], [13.6270, 79.4125]] },
+        { c: "Guntur", r: 1.8, s: [[16.3067, 80.4365], [16.2997, 80.4428], [16.3110, 80.4310]] },
+        { c: "Kakinada", r: 1.4, s: [[16.9604, 82.2381], [16.9522, 82.2315]] }
+      ],
+      "Arunachal Pradesh": [
+        { c: "Itanagar", r: 1.1, s: [[27.0844, 93.6053], [27.0978, 93.6194]] },
+        { c: "Naharlagun", r: 1.0, s: [[27.1046, 93.6952], [27.1018, 93.6901]] }
+      ],
+      "Assam": [
+        { c: "Guwahati", r: 2.5, s: [[26.1833, 91.7458], [26.1584, 91.7712], [26.1445, 91.7870]] },
+        { c: "Dibrugarh", r: 1.4, s: [[27.4728, 94.9120], [27.4810, 94.9082]] },
+        { c: "Silchar", r: 1.4, s: [[24.8270, 92.7979], [24.8194, 92.7945]] },
+        { c: "Jorhat", r: 1.3, s: [[26.7509, 94.2037], [26.7565, 94.2121]] },
+        { c: "Tezpur", r: 1.2, s: [[26.6338, 92.7926], [26.6382, 92.7985]] }
+      ],
+      "Bihar": [
+        { c: "Patna", r: 2.4, s: [[25.6093, 85.1376], [25.6119, 85.1211], [25.6010, 85.1515]] },
+        { c: "Gaya", r: 1.5, s: [[24.7955, 85.0002], [24.7885, 84.9994]] },
+        { c: "Bhagalpur", r: 1.4, s: [[25.2445, 86.9834], [25.2498, 86.9765]] },
+        { c: "Muzaffarpur", r: 1.5, s: [[26.1209, 85.3905], [26.1248, 85.3822]] },
+        { c: "Darbhanga", r: 1.3, s: [[26.1542, 85.8918], [26.1432, 85.8994]] }
+      ],
+      "Chhattisgarh": [
+        { c: "Raipur", r: 2.3, s: [[21.2444, 81.6336], [21.2379, 81.6337], [21.2476, 81.6461]] },
+        { c: "Bilaspur", r: 1.7, s: [[22.0797, 82.1391], [22.0838, 82.1470]] },
+        { c: "Bhilai", r: 2.0, s: [[21.1938, 81.3509], [21.2120, 81.3733]] },
+        { c: "Durg", r: 1.5, s: [[21.1904, 81.2849], [21.1945, 81.2795]] },
+        { c: "Korba", r: 1.3, s: [[22.3595, 82.7501], [22.3511, 82.6957]] }
+      ],
+      "Goa": [
+        { c: "Panaji", a: "Panjim", r: 1.1, s: [[15.4989, 73.8278], [15.4962, 73.8295]] },
+        { c: "Margao", a: "Madgaon", r: 1.3, s: [[15.2736, 73.9581], [15.2804, 73.9632]] },
+        { c: "Vasco da Gama", r: 1.1, s: [[15.3982, 73.8113], [15.3955, 73.8152]] },
+        { c: "Mapusa", r: 1.1, s: [[15.5915, 73.8090], [15.5937, 73.8112]] }
+      ],
+      "Gujarat": [
+        { c: "Ahmedabad", a: "Amdavad", r: 3.0, s: [[23.0300, 72.5594], [23.0258, 72.5873], [23.0265, 72.5074], [23.0430, 72.5500]] },
+        { c: "Surat", r: 2.6, s: [[21.1959, 72.8302], [21.1702, 72.7933], [21.1862, 72.8115]] },
+        { c: "Vadodara", a: "Baroda", r: 2.3, s: [[22.3072, 73.1812], [22.2994, 73.2045], [22.3160, 73.1680]] },
+        { c: "Rajkot", r: 2.2, s: [[22.2916, 70.7932], [22.3008, 70.8022], [22.2860, 70.7780]] },
+        { c: "Jamnagar", r: 1.6, s: [[22.4707, 70.0685], [22.4660, 70.0628]] },
+        { c: "Bhavnagar", r: 1.6, s: [[21.7645, 72.1519], [21.7712, 72.1425]] }
+      ],
+      "Haryana": [
+        { c: "Gurugram", a: "Gurgaon", r: 2.8, s: [[28.4949, 77.0895], [28.4595, 77.0266], [28.4678, 77.0695]] },
+        { c: "Faridabad", r: 2.4, s: [[28.3974, 77.3025], [28.4089, 77.3178]] },
+        { c: "Panipat", r: 1.7, s: [[29.3909, 76.9635], [29.3948, 76.9701]] },
+        { c: "Ambala", r: 1.6, s: [[30.3449, 76.8378], [30.3782, 76.7767]] },
+        { c: "Karnal", r: 1.6, s: [[29.6857, 76.9905], [29.6920, 76.9850]] }
+      ],
+      "Himachal Pradesh": [
+        { c: "Shimla", r: 1.1, s: [[31.1048, 77.1734], [31.1018, 77.1682]] },
+        { c: "Dharamshala", r: 1.1, s: [[32.2190, 76.3234], [32.2426, 76.3213]] },
+        { c: "Solan", r: 1.0, s: [[30.9084, 77.0999], [30.9045, 77.0967]] },
+        { c: "Mandi", r: 1.0, s: [[31.7084, 76.9318], [31.7115, 76.9345]] }
+      ],
+      "Jharkhand": [
+        { c: "Ranchi", r: 2.2, s: [[23.3688, 85.3256], [23.3775, 85.3340], [23.3569, 85.3248]] },
+        { c: "Jamshedpur", r: 2.1, s: [[22.7925, 86.1842], [22.8046, 86.2029]] },
+        { c: "Dhanbad", r: 1.8, s: [[23.7957, 86.4304], [23.8022, 86.4401]] },
+        { c: "Bokaro", r: 1.8, s: [[23.6693, 86.1511], [23.6584, 86.1432]] },
+        { c: "Hazaribagh", r: 1.4, s: [[23.9929, 85.3616], [23.9965, 85.3672]] }
+      ],
+      "Karnataka": [
+        { c: "Bengaluru", a: "Bangalore", r: 3.2, s: [[12.9756, 77.6066], [12.9784, 77.6408], [12.9345, 77.6266], [12.9279, 77.5830]] },
+        { c: "Mysuru", a: "Mysore", r: 2.2, s: [[12.3052, 76.6552], [12.3089, 76.6512], [12.3170, 76.6380]] },
+        { c: "Mangaluru", a: "Mangalore", r: 1.8, s: [[12.8700, 74.8426], [12.8758, 74.8447]] },
+        { c: "Hubballi", a: "Hubli", r: 1.8, s: [[15.3490, 75.1444], [15.3568, 75.1380]] },
+        { c: "Belagavi", a: "Belgaum", r: 1.8, s: [[15.8594, 74.5117], [15.8648, 74.5082]] }
+      ],
+      "Kerala": [
+        { c: "Kochi", a: "Cochin Ernakulam", r: 2.0, s: [[9.9746, 76.2836], [9.9816, 76.2999], [10.0261, 76.3125]] },
+        { c: "Thiruvananthapuram", a: "Trivandrum", r: 2.2, s: [[8.4900, 76.9493], [8.5040, 76.9560]] },
+        { c: "Kozhikode", a: "Calicut", r: 1.8, s: [[11.2528, 75.7804], [11.2588, 75.7804]] },
+        { c: "Thrissur", a: "Trichur", r: 1.8, s: [[10.5276, 76.2144], [10.5238, 76.2112]] },
+        { c: "Kollam", a: "Quilon", r: 1.5, s: [[8.8879, 76.5924], [8.8855, 76.5868]] }
+      ],
+      "Madhya Pradesh": [
+        { c: "Indore", r: 2.8, s: [[22.7186, 75.8557], [22.7533, 75.8937], [22.7244, 75.8839]] },
+        { c: "Bhopal", r: 2.5, s: [[23.2313, 77.4326], [23.2367, 77.4018], [23.2611, 77.4025]] },
+        { c: "Gwalior", r: 2.0, s: [[26.2089, 78.1652], [26.2124, 78.1772]] },
+        { c: "Jabalpur", r: 2.0, s: [[23.1686, 79.9339], [23.1765, 79.9462]] },
+        { c: "Ujjain", r: 1.7, s: [[23.1793, 75.7849], [23.1828, 75.7682]] }
+      ],
+      "Maharashtra": [
+        { c: "Mumbai", a: "Bombay", r: 2.2, s: [[19.0607, 72.8362], [19.0178, 72.8478], [19.1180, 72.8480], [18.9220, 72.8322]] },
+        { c: "Pune", a: "Poona", r: 3.0, s: [[18.5196, 73.8553], [18.5284, 73.8414], [18.5362, 73.8940], [18.5074, 73.8077]] },
+        { c: "Nagpur", r: 2.5, s: [[21.1431, 79.0806], [21.1396, 79.0616], [21.1510, 79.0880]] },
+        { c: "Nashik", r: 2.2, s: [[20.0024, 73.7885], [20.0059, 73.7664]] },
+        { c: "Chhatrapati Sambhajinagar", a: "Aurangabad", r: 2.2, s: [[19.8762, 75.3433], [19.8876, 75.3210]] },
+        { c: "Kolhapur", r: 1.8, s: [[16.7050, 74.2433], [16.6980, 74.2360]] }
+      ],
+      "Manipur": [
+        { c: "Imphal", r: 1.6, s: [[24.8081, 93.9368], [24.8035, 93.9388]] }
+      ],
+      "Meghalaya": [
+        { c: "Shillong", r: 1.4, s: [[25.5761, 91.8825], [25.5702, 91.8943]] },
+        { c: "Tura", r: 1.0, s: [[25.5141, 90.2032], [25.5168, 90.2098]] }
+      ],
+      "Mizoram": [
+        { c: "Aizawl", r: 1.2, s: [[23.7271, 92.7176], [23.7367, 92.7185]] }
+      ],
+      "Nagaland": [
+        { c: "Dimapur", r: 1.4, s: [[25.9091, 93.7266], [25.9125, 93.7320]] },
+        { c: "Kohima", r: 1.1, s: [[25.6701, 94.1077], [25.6645, 94.1088]] }
+      ],
+      "Odisha": [
+        { c: "Bhubaneswar", r: 2.5, s: [[20.2689, 85.8436], [20.2912, 85.8435], [20.2961, 85.8245]] },
+        { c: "Cuttack", r: 1.8, s: [[20.4625, 85.8830], [20.4660, 85.8758]] },
+        { c: "Rourkela", r: 1.8, s: [[22.2271, 84.8536], [22.2530, 84.8535]] },
+        { c: "Puri", r: 1.2, s: [[19.8080, 85.8265], [19.8110, 85.8290]] },
+        { c: "Sambalpur", r: 1.5, s: [[21.4669, 83.9756], [21.4712, 83.9810]] }
+      ],
+      "Punjab": [
+        { c: "Amritsar", r: 2.4, s: [[31.6305, 74.8723], [31.6448, 74.8656], [31.6360, 74.8800]] },
+        { c: "Ludhiana", r: 2.6, s: [[30.9010, 75.8573], [30.8965, 75.8336], [30.9100, 75.8450]] },
+        { c: "Jalandhar", r: 2.2, s: [[31.3260, 75.5762], [31.3292, 75.5798]] },
+        { c: "Patiala", r: 1.9, s: [[30.3398, 76.3869], [30.3264, 76.3958]] },
+        { c: "Bathinda", r: 1.7, s: [[30.2110, 74.9455], [30.2145, 74.9518]] }
+      ],
+      "Rajasthan": [
+        { c: "Jaipur", r: 2.8, s: [[26.9196, 75.8235], [26.9154, 75.8065], [26.8650, 75.7950]] },
+        { c: "Jodhpur", r: 2.2, s: [[26.2948, 73.0243], [26.2775, 73.0125]] },
+        { c: "Udaipur", r: 1.9, s: [[24.5854, 73.7125], [24.5820, 73.6980]] },
+        { c: "Kota", r: 2.0, s: [[25.1825, 75.8391], [25.1489, 75.8442]] },
+        { c: "Ajmer", r: 1.7, s: [[26.4589, 74.6368], [26.4699, 74.6399]] }
+      ],
+      "Sikkim": [
+        { c: "Gangtok", r: 1.1, s: [[27.3290, 88.6130], [27.3257, 88.6122]] }
+      ],
+      "Tamil Nadu": [
+        { c: "Chennai", a: "Madras", r: 3.0, s: [[13.0418, 80.2341], [13.0604, 80.2560], [13.0827, 80.2101], [13.0067, 80.2206]] },
+        { c: "Coimbatore", r: 2.4, s: [[11.0168, 76.9558], [11.0084, 76.9510], [11.0220, 76.9680]] },
+        { c: "Madurai", r: 2.1, s: [[9.9195, 78.1193], [9.9312, 78.1415]] },
+        { c: "Tiruchirappalli", a: "Trichy", r: 2.0, s: [[10.8155, 78.6869], [10.8225, 78.6856]] },
+        { c: "Salem", r: 1.9, s: [[11.6643, 78.1460], [11.6525, 78.1585]] }
+      ],
+      "Telangana": [
+        { c: "Hyderabad", a: "Secunderabad", r: 3.2, s: [[17.3616, 78.4747], [17.4326, 78.4071], [17.4401, 78.3650], [17.4399, 78.4983]] },
+        { c: "Warangal", r: 1.9, s: [[17.9970, 79.5582], [17.9784, 79.6015]] },
+        { c: "Nizamabad", r: 1.5, s: [[18.6725, 78.0941], [18.6780, 78.0990]] },
+        { c: "Karimnagar", r: 1.5, s: [[18.4386, 79.1288], [18.4360, 79.1342]] },
+        { c: "Khammam", r: 1.5, s: [[17.2473, 80.1514], [17.2512, 80.1456]] }
+      ],
+      "Tripura": [
+        { c: "Agartala", r: 1.7, s: [[23.8315, 91.2868], [23.8355, 91.2798]] }
+      ],
+      "Uttar Pradesh": [
+        { c: "Lucknow", r: 2.8, s: [[26.8467, 80.9462], [26.8698, 80.9102], [26.8500, 81.0005]] },
+        { c: "Kanpur", r: 2.5, s: [[26.4699, 80.3510], [26.4755, 80.3150], [26.4499, 80.3319]] },
+        { c: "Varanasi", a: "Banaras Kashi", r: 2.0, s: [[25.3109, 83.0050], [25.3176, 82.9739], [25.2920, 82.9990]] },
+        { c: "Agra", r: 2.2, s: [[27.1767, 78.0081], [27.1610, 78.0195]] },
+        { c: "Prayagraj", a: "Allahabad", r: 2.2, s: [[25.4484, 81.8358], [25.4358, 81.8342]] },
+        { c: "Noida", r: 2.4, s: [[28.5700, 77.3260], [28.5850, 77.3120]] }
+      ],
+      "Uttarakhand": [
+        { c: "Dehradun", r: 2.2, s: [[30.3256, 78.0437], [30.3210, 78.0398], [30.3350, 78.0520]] },
+        { c: "Haridwar", r: 1.5, s: [[29.9457, 78.1610], [29.9355, 78.1482]] },
+        { c: "Haldwani", r: 1.6, s: [[29.2183, 79.5130], [29.2145, 79.5210]] },
+        { c: "Roorkee", r: 1.4, s: [[29.8660, 77.8908], [29.8732, 77.8895]] },
+        { c: "Rishikesh", r: 1.2, s: [[30.1033, 78.2948], [30.1255, 78.3228]] }
+      ],
+      "West Bengal": [
+        { c: "Kolkata", a: "Calcutta", r: 3.0, s: [[22.5535, 88.3524], [22.5675, 88.3580], [22.5179, 88.3655], [22.5860, 88.3820]] },
+        { c: "Siliguri", r: 1.8, s: [[26.7161, 88.4285], [26.7225, 88.4310]] },
+        { c: "Durgapur", r: 1.8, s: [[23.5405, 87.2995], [23.5530, 87.2890]] },
+        { c: "Asansol", r: 1.8, s: [[23.6850, 86.9746], [23.6812, 86.9835]] },
+        { c: "Howrah", r: 1.6, s: [[22.5839, 88.3320], [22.5920, 88.3280]] }
+      ],
+      "Delhi (NCT)": [
+        { c: "New Delhi", a: "Delhi Connaught Place Chandni Chowk", r: 3.2, s: [[28.6315, 77.2167], [28.6562, 77.2300], [28.6514, 77.1907], [28.5677, 77.2433], [28.5286, 77.2193]] }
+      ],
+      "Chandigarh (UT)": [
+        { c: "Chandigarh", r: 2.4, s: [[30.7415, 76.7830], [30.7320, 76.7745], [30.7235, 76.7615], [30.7080, 76.7850]] }
+      ],
+      "Jammu & Kashmir (UT)": [
+        { c: "Srinagar", r: 1.9, s: [[34.0722, 74.8068], [34.0837, 74.8280]] },
+        { c: "Jammu", r: 1.9, s: [[32.7357, 74.8691], [32.7185, 74.8580]] }
+      ],
+      "Puducherry (UT)": [
+        { c: "Puducherry", a: "Pondicherry", r: 1.2, s: [[11.9340, 79.8260], [11.9320, 79.8210]] }
+      ],
+      "Ladakh (UT)": [
+        { c: "Leh", r: 1.0, s: [[34.1642, 77.5848], [34.1610, 77.5815]] }
+      ]
+    };
+
+    const WORLD_DB = {
+      "Japan": [
+        { c: "Tokyo", r: 3.0, s: [[35.6595, 139.7004], [35.6938, 139.7034], [35.6717, 139.7649], [35.7148, 139.7740]] },
+        { c: "Osaka", r: 2.5, s: [[34.6687, 135.5013], [34.7025, 135.4959]] },
+        { c: "Kyoto", r: 2.2, s: [[35.0037, 135.7681], [35.0116, 135.7681]] },
+        { c: "Sapporo", r: 2.0, s: [[43.0618, 141.3545], [43.0555, 141.3530]] }
+      ],
+      "Thailand": [
+        { c: "Bangkok", r: 3.0, s: [[13.7445, 100.5331], [13.7380, 100.5608], [13.7407, 100.5096]] },
+        { c: "Chiang Mai", r: 1.8, s: [[18.7877, 98.9931], [18.7995, 98.9672]] }
+      ],
+      "Singapore": [
+        { c: "Singapore", r: 2.0, s: [[1.3048, 103.8318], [1.2880, 103.8442], [1.3008, 103.8588]] }
+      ],
+      "Malaysia": [
+        { c: "Kuala Lumpur", a: "KL", r: 2.5, s: [[3.1478, 101.7118], [3.1579, 101.7116]] },
+        { c: "Penang", a: "George Town", r: 1.4, s: [[5.4149, 100.3298], [5.4164, 100.3350]] }
+      ],
+      "Hong Kong": [
+        { c: "Hong Kong", r: 1.3, s: [[22.2800, 114.1850], [22.3040, 114.1715]] }
+      ],
+      "Taiwan": [
+        { c: "Taipei", r: 2.4, s: [[25.0422, 121.5074], [25.0339, 121.5644]] },
+        { c: "Kaohsiung", r: 2.0, s: [[22.6273, 120.3014], [22.6310, 120.3025]] }
+      ],
+      "Indonesia": [
+        { c: "Jakarta", r: 2.8, s: [[-6.1950, 106.8230], [-6.2244, 106.8095]] },
+        { c: "Denpasar", a: "Bali Kuta", r: 1.8, s: [[-8.6500, 115.2167], [-8.7160, 115.1740]] },
+        { c: "Bandung", r: 2.0, s: [[-6.9175, 107.6191], [-6.9140, 107.6100]] }
+      ],
+      "Philippines": [
+        { c: "Manila", r: 2.4, s: [[14.5547, 121.0244], [14.5508, 121.0500]] },
+        { c: "Cebu", r: 1.8, s: [[10.3157, 123.8854], [10.3110, 123.8920]] }
+      ],
+      "Sri Lanka": [
+        { c: "Colombo", r: 1.8, s: [[6.9271, 79.8612], [6.9150, 79.8630]] }
+      ],
+      "Bangladesh": [
+        { c: "Dhaka", r: 2.4, s: [[23.7925, 90.4078], [23.7382, 90.3958]] }
+      ],
+      "UAE": [
+        { c: "Dubai", r: 2.2, s: [[25.1972, 55.2744], [25.2697, 55.3095]] },
+        { c: "Abu Dhabi", r: 1.8, s: [[24.4882, 54.3574], [24.4926, 54.3662]] }
+      ],
+      "Turkey": [
+        { c: "Istanbul", r: 2.5, s: [[41.0370, 28.9851], [41.0086, 28.9720], [40.9903, 29.0291]] },
+        { c: "Ankara", r: 2.2, s: [[39.9208, 32.8541], [39.9035, 32.8602]] }
+      ],
+      "Israel": [
+        { c: "Tel Aviv", r: 1.8, s: [[32.0741, 34.7780], [32.0636, 34.7750]] }
+      ],
+      "Kazakhstan": [
+        { c: "Almaty", r: 2.2, s: [[43.2389, 76.9455], [43.2567, 76.9286]] }
+      ],
+      "United Kingdom": [
+        { c: "London", r: 3.0, s: [[51.5101, -0.1342], [51.5152, -0.1419], [51.5136, -0.0886], [51.4950, -0.1740]] },
+        { c: "Manchester", r: 2.0, s: [[53.4808, -2.2426], [53.4789, -2.2488]] },
+        { c: "Edinburgh", r: 1.8, s: [[55.9521, -3.1965], [55.9495, -3.1905]] }
+      ],
+      "France": [
+        { c: "Paris", r: 3.0, s: [[48.8708, 2.3046], [48.8719, 2.3318], [48.8534, 2.3444], [48.8650, 2.3650]] },
+        { c: "Lyon", r: 2.0, s: [[45.7578, 4.8320], [45.7640, 4.8357]] },
+        { c: "Marseille", r: 1.8, s: [[43.2965, 5.3698], [43.2980, 5.3810]] }
+      ],
+      "Germany": [
+        { c: "Berlin", r: 3.0, s: [[52.5219, 13.4132], [52.5040, 13.3324], [52.5170, 13.3889]] },
+        { c: "Munich", r: 2.4, s: [[48.1391, 11.5662], [48.1351, 11.5820]] },
+        { c: "Hamburg", r: 2.2, s: [[53.5511, 9.9937], [53.5535, 10.0050]] }
+      ],
+      "Netherlands": [
+        { c: "Amsterdam", r: 2.0, s: [[52.3731, 4.8926], [52.3640, 4.8825]] }
+      ],
+      "Belgium": [
+        { c: "Brussels", r: 2.2, s: [[50.8467, 4.3525], [50.8364, 4.3568]] }
+      ],
+      "Switzerland": [
+        { c: "Zurich", r: 1.8, s: [[47.3717, 8.5386], [47.3760, 8.5340]] }
+      ],
+      "Ireland": [
+        { c: "Dublin", r: 2.0, s: [[53.3498, -6.2603], [53.3422, -6.2597]] }
+      ],
+      "Sweden": [
+        { c: "Stockholm", r: 2.0, s: [[59.3326, 18.0649], [59.3380, 18.0550]] }
+      ],
+      "Norway": [
+        { c: "Oslo", r: 1.9, s: [[59.9140, 10.7461], [59.9180, 10.7520]] }
+      ],
+      "Denmark": [
+        { c: "Copenhagen", r: 2.0, s: [[55.6759, 12.5683], [55.6805, 12.5800]] }
+      ],
+      "Finland": [
+        { c: "Helsinki", r: 1.8, s: [[60.1699, 24.9384], [60.1750, 24.9450]] }
+      ],
+      "Iceland": [
+        { c: "Reykjavik", r: 1.5, s: [[64.1450, -21.9306], [64.1420, -21.9220]] }
+      ],
+      "Italy": [
+        { c: "Rome", r: 2.8, s: [[41.9009, 12.4833], [41.9010, 12.4950], [41.8940, 12.4780]] },
+        { c: "Milan", r: 2.5, s: [[45.4642, 9.1900], [45.4773, 9.2057]] },
+        { c: "Naples", r: 2.0, s: [[40.8518, 14.2681], [40.8420, 14.2520]] }
+      ],
+      "Spain": [
+        { c: "Madrid", r: 2.8, s: [[40.4203, -3.7058], [40.4189, -3.6931], [40.4300, -3.7000]] },
+        { c: "Barcelona", r: 2.2, s: [[41.3870, 2.1700], [41.3917, 2.1649]] }
+      ],
+      "Portugal": [
+        { c: "Lisbon", r: 2.0, s: [[38.7180, -9.1420], [38.7250, -9.1480]] },
+        { c: "Porto", r: 1.8, s: [[41.1496, -8.6109], [41.1579, -8.6291]] }
+      ],
+      "Greece": [
+        { c: "Athens", r: 2.2, s: [[37.9755, 23.7348], [37.9840, 23.7280]] }
+      ],
+      "Austria": [
+        { c: "Vienna", r: 2.6, s: [[48.2035, 16.3695], [48.1986, 16.3515]] }
+      ],
+      "Czechia": [
+        { c: "Prague", r: 2.2, s: [[50.0815, 14.4275], [50.0875, 14.4213]] }
+      ],
+      "Poland": [
+        { c: "Warsaw", r: 2.5, s: [[52.2302, 21.0108], [52.2355, 21.0182]] },
+        { c: "Krakow", r: 2.0, s: [[50.0647, 19.9450], [50.0610, 19.9370]] }
+      ],
+      "Hungary": [
+        { c: "Budapest", r: 2.4, s: [[47.4979, 19.0540], [47.4969, 19.0704]] }
+      ],
+      "Romania": [
+        { c: "Bucharest", r: 2.4, s: [[44.4355, 26.1025], [44.4268, 26.1025]] }
+      ],
+      "Bulgaria": [
+        { c: "Sofia", r: 2.2, s: [[42.6955, 23.3219], [42.6977, 23.3268]] }
+      ],
+      "United States": [
+        { c: "New York City", a: "NYC New York", r: 2.4, s: [[40.7580, -73.9855], [40.7233, -73.9960], [40.7484, -73.9857]] },
+        { c: "Los Angeles", a: "LA", r: 3.0, s: [[34.1016, -118.3267], [34.0488, -118.2518]] },
+        { c: "Chicago", r: 2.5, s: [[41.8858, -87.6320], [41.8947, -87.6280]] },
+        { c: "San Francisco", a: "SF", r: 2.0, s: [[37.7879, -122.4120], [37.7750, -122.4200]] },
+        { c: "Miami", r: 2.0, s: [[25.7826, -80.1340], [25.7655, -80.1936]] },
+        { c: "Las Vegas", r: 2.2, s: [[36.1147, -115.1728], [36.1707, -115.1439]] },
+        { c: "Seattle", r: 2.0, s: [[47.6114, -122.3320], [47.6180, -122.3250]] },
+        { c: "Boston", r: 2.0, s: [[42.3505, -71.0765], [42.3560, -71.0620]] }
+      ],
+      "Canada": [
+        { c: "Toronto", r: 2.6, s: [[43.6561, -79.3802], [43.6520, -79.3920]] },
+        { c: "Vancouver", r: 1.8, s: [[49.2827, -123.1207], [49.2630, -123.1150]] },
+        { c: "Montreal", r: 2.4, s: [[45.5017, -73.5673], [45.5120, -73.5620]] }
+      ],
+      "Mexico": [
+        { c: "Mexico City", a: "CDMX", r: 3.0, s: [[19.4326, -99.1332], [19.4270, -99.1677]] },
+        { c: "Guadalajara", r: 2.4, s: [[20.6767, -103.3475], [20.6742, -103.3688]] }
+      ],
+      "Brazil": [
+        { c: "Rio de Janeiro", a: "Rio", r: 1.8, s: [[-22.9680, -43.1860], [-22.9080, -43.1800]] },
+        { c: "São Paulo", a: "Sao Paulo", r: 3.0, s: [[-23.5614, -46.6559], [-23.5475, -46.6361]] }
+      ],
+      "Argentina": [
+        { c: "Buenos Aires", r: 2.8, s: [[-34.6037, -58.3816], [-34.5889, -58.4299]] }
+      ],
+      "Chile": [
+        { c: "Santiago", r: 2.5, s: [[-33.4429, -70.6539], [-33.4172, -70.6065]] }
+      ],
+      "Peru": [
+        { c: "Lima", r: 2.2, s: [[-12.1190, -77.0280], [-12.0550, -77.0400]] }
+      ],
+      "Colombia": [
+        { c: "Bogotá", a: "Bogota", r: 2.6, s: [[4.6060, -74.0721], [4.6675, -74.0545]] },
+        { c: "Medellín", a: "Medellin", r: 2.2, s: [[6.2088, -75.5680], [6.2518, -75.5636]] }
+      ],
+      "Uruguay": [
+        { c: "Montevideo", r: 2.0, s: [[-34.9020, -56.1880], [-34.8960, -56.1650]] }
+      ],
+      "Ecuador": [
+        { c: "Quito", r: 2.0, s: [[-0.2202, -78.5123], [-0.1807, -78.4840]] }
+      ],
+      "Australia": [
+        { c: "Sydney", r: 2.0, s: [[-33.8732, 151.2069], [-33.8830, 151.2050]] },
+        { c: "Melbourne", r: 2.4, s: [[-37.8136, 144.9631], [-37.8080, 144.9680]] },
+        { c: "Brisbane", r: 2.0, s: [[-27.4698, 153.0251], [-27.4575, 153.0355]] },
+        { c: "Perth", r: 2.0, s: [[-31.9505, 115.8589], [-31.9460, 115.8620]] }
+      ],
+      "New Zealand": [
+        { c: "Auckland", r: 1.9, s: [[-36.8520, 174.7633], [-36.8600, 174.7620]] },
+        { c: "Wellington", r: 1.4, s: [[-41.2900, 174.7762], [-41.2930, 174.7780]] }
+      ],
+      "South Africa": [
+        { c: "Cape Town", r: 1.9, s: [[-33.9240, 18.4220], [-33.9290, 18.4160]] },
+        { c: "Johannesburg", a: "Joburg", r: 2.6, s: [[-26.1076, 28.0567], [-26.1467, 28.0416]] },
+        { c: "Durban", r: 1.8, s: [[-29.8587, 31.0218], [-29.8490, 31.0150]] }
+      ],
+      "Kenya": [
+        { c: "Nairobi", r: 2.2, s: [[-1.2864, 36.8172], [-1.2833, 36.8219]] }
+      ],
+      "Nigeria": [
+        { c: "Lagos", r: 2.2, s: [[6.4300, 3.4250], [6.6018, 3.3515]] }
+      ],
+      "Ghana": [
+        { c: "Accra", r: 2.0, s: [[5.5650, -0.1819], [5.5560, -0.2055]] }
+      ],
+      "Senegal": [
+        { c: "Dakar", r: 1.6, s: [[14.6750, -17.4420], [14.6820, -17.4480]] }
+      ],
+      "Tunisia": [
+        { c: "Tunis", r: 2.0, s: [[36.7992, 10.1802], [36.8040, 10.1750]] }
+      ]
+    };
+
+    /* =========================================================================
+       STORAGE KEYS & GLOBAL STATE
+    ========================================================================= */
+    const MAX_TRIES = 5;
+    const MAX_MP_PLAYERS = 5;
+    const TRY_POINTS = [5000, 4000, 3000, 2000, 1000];
+    const PEER_PREFIX = "roadbook-in-p2p-v1-";
+
+    const STATS_KEY = "roadbook_stats_v5";
+    const PROFILE_KEY = "roadbook_profile_v5";
+    const FRIENDS_KEY = "roadbook_friends_v5";
+
+    const cityRoadCache = new Map();
+
+    // Persistent User Profile
+    function loadProfile() {
+      try {
+        const raw = localStorage.getItem(PROFILE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && /^\d{5}$/.test(parsed.id) && parsed.name) return parsed;
+        }
+      } catch (e) {}
+      const id = String(10000 + Math.floor(Math.random() * 90000));
+      const profile = { id, name: `Explorer-${id.slice(0, 3)}` };
+      try { localStorage.setItem(PROFILE_KEY, JSON.stringify(profile)); } catch (e) {}
+      return profile;
+    }
+
+    function saveProfile(p) {
+      try { localStorage.setItem(PROFILE_KEY, JSON.stringify(p)); } catch (e) {}
+    }
+
+    function loadFriends() {
+      try {
+        const raw = localStorage.getItem(FRIENDS_KEY);
+        if (raw) return JSON.parse(raw);
+      } catch (e) {}
+      return []; // [{ id, name }]
+    }
+
+    function saveFriends() {
+      try { localStorage.setItem(FRIENDS_KEY, JSON.stringify(p2p.friends)); } catch (e) {}
+    }
+
+    function loadStats() {
+      try {
+        const raw = localStorage.getItem(STATS_KEY);
+        if (raw) return JSON.parse(raw);
+      } catch (e) {}
+      return { indiaBest: 0, worldBest: 0, gamesPlayed: 0, mpWins: 0 };
+    }
+
+    function saveStats(s) {
+      try { localStorage.setItem(STATS_KEY, JSON.stringify(s)); } catch (e) {}
+    }
+
+    const myProfile = loadProfile();
+
+    // P2P & Multiplayer State
+    const p2p = {
+      peer: null,
+      ready: false,
+      conns: new Map(),           // shortId -> DataConnection
+      friends: loadFriends(),     // [{ id, name }]
+      presence: new Map(),        // shortId -> { online, status, lastSeen, name }
+      notifications: [],          // [{ uid, type:'friend_req'|'game_invite', fromId, fromName, hostId?, ts }]
+      room: null,                 // Authoritative room object (synced from Host)
+      isHost: false,
+      hostConn: null,             // Guest's connection to Host
+      countdownTimer: null,
+      preloadedTarget: null
+    };
+
+    // Active Gameplay State (Solo or MP)
+    const gameState = {
+      isMultiplayer: false,
+      mode: "india",
+      totalRounds: 5,
+      round: 0,
+      totalScore: 0,
+      roundsData: [],
+      currentTarget: null,
+      currentGuesses: [],
+      selectedCandidate: null,
+      usedRegions: new Set(),
+      recentCities: [],
+      flatSearchIndex: [],
+      loadToken: 0,
+      mpMyFinished: false
+    };
+
+    let resultMap = null;
+    let summaryMap = null;
+    let activeAcIndex = -1;
+
+    /* =========================================================================
+       UTILITIES: TOASTS, HTML ESCAPE, ORDINALS
+    ========================================================================= */
+    function esc(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function ordinal(n) {
+      if (n === 1) return "1st";
+      if (n === 2) return "2nd";
+      if (n === 3) return "3rd";
+      return `${n}th`;
+    }
+
+    function showToast(message, type = "info", duration = 3800, actions = null) {
+      const wrap = document.getElementById("toast-container");
+      const el = document.createElement("div");
+      el.className = `toast-item ${type}`;
+
+      const textSpan = document.createElement("span");
+      textSpan.textContent = message;
+      el.appendChild(textSpan);
+
+      if (actions && actions.length) {
+        const actBox = document.createElement("div");
+        actBox.className = "toast-actions";
+        actions.forEach(a => {
+          const btn = document.createElement("button");
+          btn.className = `toast-btn ${a.cls || ""}`;
+          btn.textContent = a.label;
+          btn.onclick = () => {
+            a.onClick();
+            el.remove();
+          };
+          actBox.appendChild(btn);
+        });
+        el.appendChild(actBox);
+      }
+
+      wrap.appendChild(el);
+      if (duration > 0) {
+        setTimeout(() => { if (el.parentNode) el.remove(); }, duration);
+      }
+      return el;
+    }
+
+    function getMyActivityStatus() {
+      if (!document.getElementById("game-screen").classList.contains("hidden")) return "In Game";
+      if (p2p.room) return "In Lobby";
+      return "Online";
+    }
+
+    /* =========================================================================
+       FULLSCREEN ENGINE (AUTO ON PHONE/TABLET)
+    ========================================================================= */
+    function isFullscreenActive() {
+      return !!(document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement);
+    }
+
+    function enterFullscreen() {
+      const el = document.documentElement;
+      const req = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+      if (req) {
+        try {
+          const p = req.call(el, { navigationUI: "hide" });
+          if (p && typeof p.catch === "function") p.catch(() => {});
+        } catch (e) {}
+      }
+      window.scrollTo(0, 1);
+    }
+
+    function exitFullscreen() {
+      const ex = document.exitFullscreen || document.webkitExitFullscreen || document.msExitFullscreen;
+      if (ex && isFullscreenActive()) {
+        try {
+          const p = ex.call(document);
+          if (p && typeof p.catch === "function") p.catch(() => {});
+        } catch (e) {}
+      }
+    }
+
+    function toggleFullscreen() {
+      if (isFullscreenActive()) exitFullscreen();
+      else enterFullscreen();
+    }
+
+    function syncFullscreenButtons() {
+      const fs = isFullscreenActive();
+      const mobBtn = document.getElementById("mob-fs-btn");
+      const deskBtn = document.getElementById("btn-fullscreen");
+      if (mobBtn) mobBtn.textContent = fs ? "⛶ Exit" : "⛶ Full";
+      if (deskBtn) deskBtn.textContent = fs ? "⛶ Exit" : "⛶";
+    }
+
+    document.addEventListener("fullscreenchange", syncFullscreenButtons);
+    document.addEventListener("webkitfullscreenchange", syncFullscreenButtons);
+
+    /* =========================================================================
+       GEO MATH & LIVE OPENSTREETMAP ROAD-SNAPPING ENGINE
+    ========================================================================= */
+    function haversineKm(lat1, lng1, lat2, lng2) {
+      const R = 6371;
+      const toRad = d => (d * Math.PI) / 180;
+      const dLat = toRad(lat2 - lat1);
+      const dLng = toRad(lng2 - lng1);
+      const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function bearingDeg(fromLat, fromLng, toLat, toLng) {
+      const toRad = d => (d * Math.PI) / 180;
+      const toDeg = r => (r * 180) / Math.PI;
+      const dLng = toRad(toLng - fromLng);
+      const y = Math.sin(dLng) * Math.cos(toRad(toLat));
+      const x = Math.cos(toRad(fromLat)) * Math.sin(toRad(toLat)) - Math.sin(toRad(fromLat)) * Math.cos(toRad(toLat)) * Math.cos(dLng);
+      return (toDeg(Math.atan2(y, x)) + 360) % 360;
+    }
+
+    function compassDirection(fromLat, fromLng, toLat, toLng) {
+      const brng = bearingDeg(fromLat, fromLng, toLat, toLng);
+      const dirs = [
+        { label: "N", arrow: "↑" }, { label: "NE", arrow: "↗" },
+        { label: "E", arrow: "→" }, { label: "SE", arrow: "↘" },
+        { label: "S", arrow: "↓" }, { label: "SW", arrow: "↙" },
+        { label: "W", arrow: "←" }, { label: "NW", arrow: "↖" }
+      ];
+      return dirs[Math.round(brng / 45) % 8];
+    }
+
+    function formatDistance(km) {
+      if (km < 1) return `${Math.round(km * 1000)} m`;
+      if (km < 100) return `${km.toFixed(1)} km`;
+      return `${Math.round(km).toLocaleString()} km`;
+    }
+
+    function getRankBadge(score, mode) {
+      if (score >= 22000) return mode === "india" ? "BHARAT GEO MASTER" : "GLOBAL GEO MASTER";
+      if (score >= 17000) return mode === "india" ? "DESI EXPLORER" : "MERIDIAN ACE";
+      if (score >= 12000) return mode === "india" ? "GALLI NAVIGATOR" : "ATLAS ROVER";
+      if (score >= 7000) return mode === "india" ? "HIGHWAY SCOUT" : "PASSPORT DRIFTER";
+      return "LOST TOURIST";
+    }
+
+    const OVERPASS_MIRRORS = [
+      "https://overpass-api.de/api/interpreter",
+      "https://overpass.kumi.systems/api/interpreter"
+    ];
+
+    async function fetchOverpassRoads(lat, lng, radiusKm) {
+      const radiusM = Math.round(radiusKm * 1000);
+      const query = `[out:json][timeout:4];way["highway"~"^(primary|secondary|trunk|tertiary)$"]["tunnel"!="yes"]["bridge"!="yes"]["access"!="private"](around:${radiusM},${lat},${lng});out geom qt 90;`;
+
+      for (const endpoint of OVERPASS_MIRRORS) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 2400);
+        try {
+          const res = await fetch(endpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+            body: "data=" + encodeURIComponent(query),
+            signal: controller.signal
+          });
+          clearTimeout(timer);
+          if (!res.ok) continue;
+          const json = await res.json();
+          if (json && Array.isArray(json.elements) && json.elements.length > 0) {
+            return json.elements;
+          }
+        } catch (e) {
+          clearTimeout(timer);
+        }
+      }
+      return [];
+    }
+
+    function extractRoadSegments(ways, centerLat, centerLng, maxRadiusKm) {
+      const majorSegs = [];
+      const minorSegs = [];
+      for (const w of ways) {
+        if (!w.geometry || w.geometry.length < 2) continue;
+        const hw = (w.tags && w.tags.highway) || "";
+        const roadName = (w.tags && (w.tags.name || w.tags["name:en"])) || "";
+        const isMajor = hw === "primary" || hw === "secondary" || hw === "trunk";
+        for (let i = 0; i < w.geometry.length - 1; i++) {
+          const a = w.geometry[i];
+          const b = w.geometry[i + 1];
+          const midLat = (a.lat + b.lat) / 2;
+          const midLng = (a.lon + b.lon) / 2;
+          if (haversineKm(centerLat, centerLng, midLat, midLng) <= maxRadiusKm) {
+            const seg = { wayId: w.id, a, b, roadName };
+            if (isMajor) majorSegs.push(seg);
+            else minorSegs.push(seg);
+          }
+        }
+      }
+      return { majorSegs, minorSegs };
+    }
+
+    function pickFallbackAnchorPoint(anchors, usedAnchorIdxs) {
+      const idxs = anchors.map((_, i) => i).filter(i => !usedAnchorIdxs.has(i));
+      const idx = idxs.length ? idxs[Math.floor(Math.random() * idxs.length)] : Math.floor(Math.random() * anchors.length);
+      usedAnchorIdxs.add(idx);
+      const [baseLat, baseLng] = anchors[idx];
+      const jitterLat = (Math.random() - 0.5) * 0.00022;
+      const jitterLng = (Math.random() - 0.5) * 0.00022;
+      return {
+        lat: Number((baseLat + jitterLat).toFixed(6)),
+        lng: Number((baseLng + jitterLng).toFixed(6)),
+        heading: Math.floor(Math.random() * 360),
+        roadName: ""
+      };
+    }
+
+    async function getRandomRoadDropForCity(target) {
+      const cacheKey = target.id;
+      let roadData = cityRoadCache.get(cacheKey);
+
+      if (!roadData) {
+        const ways = await fetchOverpassRoads(target.centerLat, target.centerLng, target.r);
+        if (ways.length) {
+          roadData = extractRoadSegments(ways, target.centerLat, target.centerLng, target.r);
+          cityRoadCache.set(cacheKey, roadData);
+        } else {
+          roadData = { majorSegs: [], minorSegs: [] };
+        }
+      }
+
+      const primaryPool = roadData.majorSegs.length ? roadData.majorSegs : roadData.minorSegs;
+      let freshPool = primaryPool.filter(s => !target.usedWayIds.has(s.wayId));
+      if (!freshPool.length) freshPool = primaryPool;
+
+      if (freshPool.length) {
+        const seg = freshPool[Math.floor(Math.random() * freshPool.length)];
+        target.usedWayIds.add(seg.wayId);
+        const t = 0.2 + Math.random() * 0.6;
+        const lat = Number((seg.a.lat + (seg.b.lat - seg.a.lat) * t).toFixed(6));
+        const lng = Number((seg.a.lon + (seg.b.lon - seg.a.lon) * t).toFixed(6));
+        let heading = Math.round(bearingDeg(seg.a.lat, seg.a.lon, seg.b.lat, seg.b.lon));
+        if (Math.random() < 0.5) heading = (heading + 180) % 360;
+        return { lat, lng, heading, roadName: seg.roadName };
+      }
+
+      return pickFallbackAnchorPoint(target.anchors, target.usedAnchorIdxs);
+    }
+
+    /* =========================================================================
+       SERVERLESS P2P NETWORKING ENGINE (PEERJS WEBRTC)
+    ========================================================================= */
+    function toFullPeerId(shortId) {
+      return `${PEER_PREFIX}${String(shortId).trim()}`;
+    }
+
+    function toShortId(fullPeerId) {
+      return String(fullPeerId || "").replace(PEER_PREFIX, "");
+    }
+
+    function updateProfileUI() {
+      document.getElementById("top-profile-name").textContent = myProfile.name;
+      document.getElementById("top-profile-id").textContent = `#${myProfile.id}`;
+      document.getElementById("add-tab-my-id").textContent = myProfile.id;
+      document.getElementById("profile-tab-my-id").textContent = myProfile.id;
+      document.getElementById("profile-name-input").value = myProfile.name;
+      document.getElementById("profile-name-preview").textContent = `"${myProfile.name} guessed!"`;
+    }
+
+    function setP2PStatusDot(state) {
+      const dot = document.getElementById("p2p-status-dot");
+      const lbl = document.getElementById("profile-p2p-status");
+      dot.className = `p2p-dot ${state}`;
+      if (state === "online") lbl.textContent = "P2P NETWORK ONLINE";
+      else if (state === "offline") lbl.textContent = "P2P DISCONNECTED";
+      else lbl.textContent = "CONNECTING P2P...";
+    }
+
+    function initP2P() {
+      updateProfileUI();
+      if (typeof Peer === "undefined") {
+        setP2PStatusDot("offline");
+        return;
+      }
+
+      try {
+        p2p.peer = new Peer(toFullPeerId(myProfile.id), { debug: 0 });
+      } catch (e) {
+        setP2PStatusDot("offline");
+        return;
+      }
+
+      p2p.peer.on("open", () => {
+        p2p.ready = true;
+        setP2PStatusDot("online");
+        pingAllFriends(false);
+      });
+
+      p2p.peer.on("connection", conn => {
+        wireDataConnection(conn);
+      });
+
+      p2p.peer.on("disconnected", () => {
+        setP2PStatusDot("");
+        setTimeout(() => {
+          if (p2p.peer && !p2p.peer.destroyed && p2p.peer.disconnected) {
+            try { p2p.peer.reconnect(); } catch (e) {}
+          }
+        }, 2000);
+      });
+
+      p2p.peer.on("error", err => {
+        if (err && err.type === "unavailable-id") {
+          // Rare collision: generate a fresh 5-digit ID
+          myProfile.id = String(10000 + Math.floor(Math.random() * 90000));
+          saveProfile(myProfile);
+          updateProfileUI();
+          setTimeout(initP2P, 400);
+        }
+      });
+
+      // Live Presence Heartbeat every 12 seconds
+      setInterval(() => {
+        if (p2p.ready) pingAllFriends(false);
+      }, 12000);
+    }
+
+    function wireDataConnection(conn) {
+      const remoteId = toShortId(conn.peer);
+
+      conn.on("open", () => {
+        p2p.conns.set(remoteId, conn);
+        markPeerPresence(remoteId, true, null, "Online");
+        sendSafe(conn, {
+          type: "HELLO",
+          fromId: myProfile.id,
+          fromName: myProfile.name,
+          status: getMyActivityStatus()
+        });
+      });
+
+      conn.on("data", msg => {
+        if (!msg || typeof msg !== "object") return;
+        handleIncomingMessage(remoteId, conn, msg);
+      });
+
+      conn.on("close", () => {
+        if (p2p.conns.get(remoteId) === conn) p2p.conns.delete(remoteId);
+        markPeerPresence(remoteId, false);
+        handlePeerDroppedFromRoom(remoteId);
+      });
+
+      conn.on("error", () => {
+        if (p2p.conns.get(remoteId) === conn) p2p.conns.delete(remoteId);
+        markPeerPresence(remoteId, false);
+      });
+    }
+
+    function sendSafe(conn, payload) {
+      if (conn && conn.open) {
+        try { conn.send(payload); return true; } catch (e) {}
+      }
+      return false;
+    }
+
+    function connectAndSend(targetShortId, payload, onResult) {
+      if (!p2p.peer || !p2p.ready) {
+        if (onResult) onResult(false, "Still connecting to P2P network...");
+        return;
+      }
+
+      const existing = p2p.conns.get(targetShortId);
+      if (existing && existing.open) {
+        sendSafe(existing, payload);
+        if (onResult) onResult(true);
+        return;
+      }
+
+      let settled = false;
+      const conn = p2p.peer.connect(toFullPeerId(targetShortId), { reliable: true });
+      wireDataConnection(conn);
+
+      const timeout = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          markPeerPresence(targetShortId, false);
+          if (onResult) onResult(false, "Player is offline or ID not found.");
+        }
+      }, 4200);
+
+      conn.on("open", () => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timeout);
+          sendSafe(conn, payload);
+          if (onResult) onResult(true);
+        }
+      });
+
+      conn.on("error", () => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timeout);
+          markPeerPresence(targetShortId, false);
+          if (onResult) onResult(false, "Could not reach player right now.");
+        }
+      });
+    }
+
+    function markPeerPresence(shortId, online, name = null, status = "Online") {
+      const prev = p2p.presence.get(shortId) || {};
+      p2p.presence.set(shortId, {
+        online,
+        name: name || prev.name || null,
+        status: online ? (status || prev.status || "Online") : "Offline",
+        lastSeen: online ? Date.now() : (prev.lastSeen || 0)
+      });
+
+      // Keep saved friend's latest display name synced
+      if (name) {
+        const f = p2p.friends.find(x => x.id === shortId);
+        if (f && f.name !== name) {
+          f.name = name;
+          saveFriends();
+        }
+      }
+
+      refreshSocialBadges();
+      renderFriendsList();
+      renderLobbyOnlineFriends();
+    }
+
+    function pingAllFriends(showFeedback = false) {
+      if (!p2p.ready || !p2p.friends.length) {
+        refreshSocialBadges();
+        return;
+      }
+      p2p.friends.forEach(f => {
+        const existing = p2p.conns.get(f.id);
+        if (existing && existing.open) {
+          sendSafe(existing, {
+            type: "PING",
+            fromId: myProfile.id,
+            fromName: myProfile.name,
+            status: getMyActivityStatus()
+          });
+        } else {
+          // Probe quietly
+          connectAndSend(f.id, {
+            type: "PING",
+            fromId: myProfile.id,
+            fromName: myProfile.name,
+            status: getMyActivityStatus()
+          });
+        }
+      });
+      if (showFeedback) showToast("Refreshed online friends", "info", 1800);
+    }
+
+    function broadcastMyProfileUpdate() {
+      p2p.conns.forEach(conn => {
+        sendSafe(conn, {
+          type: "HELLO",
+          fromId: myProfile.id,
+          fromName: myProfile.name,
+          status: getMyActivityStatus()
+        });
+      });
+      if (p2p.room) {
+        if (p2p.isHost) {
+          const me = p2p.room.players.find(p => p.id === myProfile.id);
+          if (me) me.name = myProfile.name;
+          hostBroadcastRoom();
+        } else if (p2p.hostConn) {
+          sendSafe(p2p.hostConn, { type: "UPDATE_NAME", fromId: myProfile.id, fromName: myProfile.name });
+        }
+      }
+    }
+
+    /* =========================================================================
+       P2P MESSAGE ROUTER
+    ========================================================================= */
+    function handleIncomingMessage(remoteId, conn, msg) {
+      if (msg.fromName) {
+        markPeerPresence(remoteId, true, msg.fromName, msg.status || "Online");
+      }
+
+      switch (msg.type) {
+        case "HELLO":
+        case "PING":
+          sendSafe(conn, {
+            type: "PONG",
+            fromId: myProfile.id,
+            fromName: myProfile.name,
+            status: getMyActivityStatus()
+          });
+          break;
+
+        case "PONG":
+          markPeerPresence(remoteId, true, msg.fromName, msg.status || "Online");
+          break;
+
+        /* --- FRIEND REQUESTS --- */
+        case "FRIEND_REQ": {
+          const already = p2p.friends.some(f => f.id === msg.fromId);
+          if (already) {
+            sendSafe(conn, { type: "FRIEND_ACCEPT", fromId: myProfile.id, fromName: myProfile.name });
+            return;
+          }
+          const dup = p2p.notifications.some(n => n.type === "friend_req" && n.fromId === msg.fromId);
+          if (!dup) {
+            const notif = {
+              uid: `fr-${msg.fromId}-${Date.now()}`,
+              type: "friend_req",
+              fromId: msg.fromId,
+              fromName: msg.fromName || `Player #${msg.fromId}`,
+              ts: Date.now()
+            };
+            p2p.notifications.unshift(notif);
+            refreshSocialBadges();
+            renderNotifsList();
+            showToast(
+              `Friend request from ${notif.fromName} (#${notif.fromId})`,
+              "info",
+              7000,
+              [
+                { label: "Accept", cls: "accept", onClick: () => acceptFriendRequest(notif.uid) },
+                { label: "Ignore", cls: "decline", onClick: () => declineNotification(notif.uid) }
+              ]
+            );
+          }
+          break;
+        }
+
+        case "FRIEND_ACCEPT": {
+          addFriendRecord(msg.fromId, msg.fromName || `Player #${msg.fromId}`);
+          markPeerPresence(msg.fromId, true, msg.fromName, "Online");
+          showToast(`${msg.fromName || "#" + msg.fromId} accepted your friend request!`, "success", 4200);
+          break;
+        }
+
+        /* --- GAME INVITES --- */
+        case "GAME_INVITE": {
+          // Remove older invite from same host
+          p2p.notifications = p2p.notifications.filter(
+            n => !(n.type === "game_invite" && n.hostId === msg.hostId)
+          );
+          const notif = {
+            uid: `inv-${msg.hostId}-${Date.now()}`,
+            type: "game_invite",
+            fromId: msg.fromId,
+            fromName: msg.fromName || `Player #${msg.fromId}`,
+            hostId: msg.hostId,
+            ts: Date.now()
+          };
+          p2p.notifications.unshift(notif);
+          refreshSocialBadges();
+          renderNotifsList();
+          showToast(
+            `🇮🇳 ${notif.fromName} invited you to India Multiplayer!`,
+            "info",
+            9000,
+            [
+              { label: "Join Lobby", cls: "accept", onClick: () => acceptGameInvite(notif.uid) },
+              { label: "Decline", cls: "decline", onClick: () => declineNotification(notif.uid) }
+            ]
+          );
+          break;
+        }
+
+        /* --- HOST RECEIVES FROM GUESTS --- */
+        case "JOIN_LOBBY": {
+          if (!p2p.isHost || !p2p.room) {
+            sendSafe(conn, { type: "JOIN_REJECTED", reason: "Lobby is no longer active." });
+            return;
+          }
+          if (p2p.room.state !== "lobby" && p2p.room.state !== "countdown") {
+            sendSafe(conn, { type: "JOIN_REJECTED", reason: "Match already started!" });
+            return;
+          }
+          const exists = p2p.room.players.find(p => p.id === msg.fromId);
+          if (!exists && p2p.room.players.length >= MAX_MP_PLAYERS) {
+            sendSafe(conn, { type: "JOIN_REJECTED", reason: "Lobby is full (Max 5 players)." });
+            return;
+          }
+          if (!exists) {
+            p2p.room.players.push(createRoomPlayer(msg.fromId, msg.fromName || `Player #${msg.fromId}`, false));
+          } else {
+            exists.name = msg.fromName || exists.name;
+            exists.disconnected = false;
+          }
+          hostCancelCountdown();
+          hostBroadcastRoom();
+          showToast(`${msg.fromName} joined the lobby!`, "success", 2800);
+          break;
+        }
+
+        case "UPDATE_NAME": {
+          if (p2p.isHost && p2p.room) {
+            const p = p2p.room.players.find(x => x.id === msg.fromId);
+            if (p) { p.name = msg.fromName; hostBroadcastRoom(); }
+          }
+          break;
+        }
+
+        case "SET_READY": {
+          if (p2p.isHost && p2p.room && (p2p.room.state === "lobby" || p2p.room.state === "countdown")) {
+            const p = p2p.room.players.find(x => x.id === msg.fromId);
+            if (p) {
+              p.ready = !!msg.ready;
+              hostEvaluateReadyCountdown();
+              hostBroadcastRoom();
+            }
+          }
+          break;
+        }
+
+        case "LEAVE_LOBBY": {
+          handlePeerDroppedFromRoom(msg.fromId);
+          break;
+        }
+
+        case "PLAYER_PROGRESS": {
+          if (p2p.isHost && p2p.room && p2p.room.state === "playing") {
+            hostHandlePlayerProgress(msg.fromId, msg);
+          }
+          break;
+        }
+
+        /* --- GUEST RECEIVES FROM HOST --- */
+        case "JOIN_REJECTED": {
+          showToast(msg.reason || "Could not join lobby.", "error", 4000);
+          break;
+        }
+
+        case "ROOM_STATE": {
+          if (!p2p.isHost) {
+            p2p.hostConn = conn;
+            applySyncedRoomState(msg.room);
+          }
+          break;
+        }
+
+        case "TOAST_EVENT": {
+          showToast(msg.text, msg.kind || "info", 4500);
+          break;
+        }
+
+        case "ROOM_CLOSED": {
+          if (!p2p.isHost) {
+            showToast(msg.reason || "Host closed the room.", "error", 4000);
+            cleanupMultiplayerLocal(true);
+          }
+          break;
+        }
+      }
+    }
+
+    /* =========================================================================
+       SOCIAL MODAL LOGIC (PROFILE, FRIENDS, ADD BY ID, NOTIFICATIONS)
+    ========================================================================= */
+    function addFriendRecord(id, name) {
+      if (id === myProfile.id) return;
+      const existing = p2p.friends.find(f => f.id === id);
+      if (existing) {
+        if (name) existing.name = name;
+      } else {
+        p2p.friends.push({ id, name: name || `Player #${id}` });
+      }
+      saveFriends();
+      renderFriendsList();
+      renderLobbyOnlineFriends();
+      refreshSocialBadges();
+    }
+
+    function removeFriend(id) {
+      p2p.friends = p2p.friends.filter(f => f.id !== id);
+      saveFriends();
+      renderFriendsList();
+      renderLobbyOnlineFriends();
+      refreshSocialBadges();
+    }
+
+    function openSocialModal(tab = "friends") {
+      document.getElementById("social-modal").classList.remove("hidden");
+      switchSocialTab(tab);
+      pingAllFriends(false);
+    }
+
+    function closeSocialModal() {
+      document.getElementById("social-modal").classList.add("hidden");
+    }
+
+    function switchSocialTab(tab) {
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
+      document.querySelectorAll(".social-tab-pane").forEach(p => p.classList.add("hidden"));
+      const pane = document.getElementById(`tab-${tab}`);
+      if (pane) pane.classList.remove("hidden");
+      if (tab === "friends") renderFriendsList();
+      if (tab === "notifs") renderNotifsList();
+      if (tab === "profile") updateProfileUI();
+    }
+
+    function saveProfileName() {
+      const val = document.getElementById("profile-name-input").value.trim();
+      if (!val) {
+        showToast("Please enter a display name.", "error", 2500);
+        return;
+      }
+      myProfile.name = val.slice(0, 18);
+      saveProfile(myProfile);
+      updateProfileUI();
+      broadcastMyProfileUpdate();
+      showToast(`Profile name set to "${myProfile.name}"`, "success", 2600);
+    }
+
+    function copyMyPlayerId() {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(myProfile.id).then(() => {
+          showToast(`Copied Player ID: ${myProfile.id}`, "success", 2400);
+        }).catch(() => {
+          showToast(`Your ID: ${myProfile.id}`, "info", 3000);
+        });
+      } else {
+        showToast(`Your ID: ${myProfile.id}`, "info", 3000);
+      }
+    }
+
+    function sendFriendRequestById() {
+      const input = document.getElementById("friend-id-input");
+      const fb = document.getElementById("add-id-feedback");
+      const targetId = input.value.replace(/\D/g, "").trim();
+
+      if (!/^\d{5}$/.test(targetId)) {
+        fb.innerHTML = `<span style="color:var(--vermilion);font-weight:700;">Enter a valid 5-digit Player ID.</span>`;
+        return;
+      }
+      if (targetId === myProfile.id) {
+        fb.innerHTML = `<span style="color:var(--vermilion);font-weight:700;">That's your own Player ID!</span>`;
+        return;
+      }
+      if (p2p.friends.some(f => f.id === targetId)) {
+        fb.innerHTML = `<span style="color:var(--forest);font-weight:700;">Already in your friends list!</span>`;
+        return;
+      }
+
+      const btn = document.getElementById("btn-send-req");
+      btn.disabled = true;
+      fb.textContent = `Searching P2P network for #${targetId}...`;
+
+      connectAndSend(
+        targetId,
+        { type: "FRIEND_REQ", fromId: myProfile.id, fromName: myProfile.name },
+        (ok, errMsg) => {
+          btn.disabled = false;
+          if (ok) {
+            input.value = "";
+            fb.innerHTML = `<span style="color:var(--forest);font-weight:700;">Friend request sent to #${targetId}! Waiting for them to accept.</span>`;
+            showToast(`Friend request sent to #${targetId}`, "success", 3200);
+          } else {
+            fb.innerHTML = `<span style="color:var(--vermilion);font-weight:700;">${esc(errMsg)} Make sure they have ROADBOOK open right now.</span>`;
+          }
+        }
+      );
+    }
+
+    function acceptFriendRequest(uid) {
+      const idx = p2p.notifications.findIndex(n => n.uid === uid);
+      if (idx === -1) return;
+      const notif = p2p.notifications[idx];
+      p2p.notifications.splice(idx, 1);
+
+      addFriendRecord(notif.fromId, notif.fromName);
+      connectAndSend(notif.fromId, {
+        type: "FRIEND_ACCEPT",
+        fromId: myProfile.id,
+        fromName: myProfile.name,
+        status: getMyActivityStatus()
+      });
+      markPeerPresence(notif.fromId, true, notif.fromName, "Online");
+      refreshSocialBadges();
+      renderNotifsList();
+      showToast(`${notif.fromName} added as friend!`, "success", 3000);
+    }
+
+    function declineNotification(uid) {
+      p2p.notifications = p2p.notifications.filter(n => n.uid !== uid);
+      refreshSocialBadges();
+      renderNotifsList();
+    }
+
+    function acceptGameInvite(uid) {
+      const idx = p2p.notifications.findIndex(n => n.uid === uid);
+      if (idx === -1) return;
+      const notif = p2p.notifications[idx];
+      p2p.notifications.splice(idx, 1);
+      refreshSocialBadges();
+      renderNotifsList();
+      closeSocialModal();
+
+      // Leave any existing lobby cleanly before joining
+      if (p2p.room) leaveMultiplayerLobby(true);
+
+      p2p.isHost = false;
+      connectAndSend(
+        notif.hostId,
+        { type: "JOIN_LOBBY", fromId: myProfile.id, fromName: myProfile.name },
+        (ok, err) => {
+          if (!ok) showToast(err || "Could not join host's lobby.", "error", 3600);
+        }
+      );
+    }
+
+    function refreshSocialBadges() {
+      const onlineCount = p2p.friends.filter(f => {
+        const pr = p2p.presence.get(f.id);
+        return pr && pr.online;
+      }).length;
+      document.getElementById("online-friends-badge").textContent = onlineCount;
+
+      const nCount = p2p.notifications.length;
+      const b1 = document.getElementById("notif-badge");
+      const b2 = document.getElementById("tab-notif-badge");
+      [b1, b2].forEach(b => {
+        b.textContent = nCount;
+        b.classList.toggle("hidden", nCount === 0);
+      });
+    }
+
+    function renderFriendsList() {
+      const box = document.getElementById("friends-list-container");
+      if (!box) return;
+
+      if (!p2p.friends.length) {
+        box.innerHTML = `<div class="empty-state">No friends added yet.<br>Switch to <strong>Add ID</strong> and enter a friend's 5-digit ID to connect!</div>`;
+        return;
+      }
+
+      const sorted = [...p2p.friends].sort((a, b) => {
+        const ao = (p2p.presence.get(a.id) || {}).online ? 0 : 1;
+        const bo = (p2p.presence.get(b.id) || {}).online ? 0 : 1;
+        return ao - bo;
+      });
+
+      box.innerHTML = sorted
+        .map(f => {
+          const pr = p2p.presence.get(f.id) || { online: false, status: "Offline" };
+          const statusCls = !pr.online ? "offline" : pr.status === "Online" ? "online" : "busy";
+          const canInvite = pr.online && pr.status === "Online";
+          return `
+            <div class="list-card">
+              <div class="list-card-info">
+                <div class="list-card-name">
+                  <span>${esc(f.name)}</span>
+                  <span class="status-tag ${statusCls}">${esc(pr.status)}</span>
+                </div>
+                <div class="list-card-sub">ID: #${esc(f.id)}</div>
+              </div>
+              <div style="display:flex; gap:6px; align-items:center;">
+                ${canInvite ? `<button class="action-btn green sm" onclick="inviteFriendFromList('${f.id}')">Invite</button>` : ""}
+                <button class="action-btn outline sm" title="Remove friend" onclick="removeFriend('${f.id}')">✕</button>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+    }
+
+    function renderNotifsList() {
+      const box = document.getElementById("notifs-list-container");
+      if (!box) return;
+      if (!p2p.notifications.length) {
+        box.innerHTML = `<div class="empty-state">No pending friend requests or match invites.</div>`;
+        return;
+      }
+
+      box.innerHTML = p2p.notifications
+        .map(n => {
+          if (n.type === "friend_req") {
+            return `
+              <div class="list-card">
+                <div class="list-card-info">
+                  <div class="list-card-name">Friend Request</div>
+                  <div class="list-card-sub">${esc(n.fromName)} (#${esc(n.fromId)}) wants to add you</div>
+                </div>
+                <div style="display:flex; gap:6px;">
+                  <button class="action-btn green sm" onclick="acceptFriendRequest('${n.uid}')">Accept</button>
+                  <button class="action-btn outline sm" onclick="declineNotification('${n.uid}')">✕</button>
+                </div>
+              </div>
+            `;
+          }
+          return `
+            <div class="list-card" style="background:var(--indigo-soft); border-color:var(--indigo);">
+              <div class="list-card-info">
+                <div class="list-card-name">🇮🇳 India Match Invite</div>
+                <div class="list-card-sub">${esc(n.fromName)} (#${esc(n.fromId)}) invited you</div>
+              </div>
+              <div style="display:flex; gap:6px;">
+                <button class="action-btn sm" onclick="acceptGameInvite('${n.uid}')">Join</button>
+                <button class="action-btn outline sm" onclick="declineNotification('${n.uid}')">✕</button>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+    }
+
+    /* =========================================================================
+       MULTIPLAYER LOBBY & HOST AUTHORITATIVE ENGINE (INDIA EDITION • 2–5 PLAYERS)
+    ========================================================================= */
+    function createRoomPlayer(id, name, isHost) {
+      return {
+        id,
+        name,
+        isHost,
+        ready: false,
+        livesLeft: MAX_TRIES,
+        triesUsed: 0,
+        status: "playing", // "playing" | "won" | "failed"
+        place: null,       // 1, 2, 3, 4...
+        roundPoints: 0,
+        totalPoints: 0,
+        disconnected: false
+      };
+    }
+
+    function createMultiplayerLobby() {
+      if (!p2p.ready) {
+        showToast("Connecting to P2P network... try again in a second.", "info", 2800);
+        return;
+      }
+
+      p2p.isHost = true;
+      p2p.hostConn = null;
+      p2p.preloadedTarget = null;
+      p2p.room = {
+        hostId: myProfile.id,
+        hostName: myProfile.name,
+        totalRounds: 1,
+        currentRound: 0,
+        state: "lobby", // "lobby" | "countdown" | "playing" | "round_end"
+        countdown: 10,
+        players: [createRoomPlayer(myProfile.id, myProfile.name, true)],
+        target: null,
+        placements: [],
+        usedCities: []
+      };
+
+      closeSocialModal();
+      openLobbyUI();
+      broadcastMyProfileUpdate();
+    }
+
+    function inviteFriendFromList(friendId) {
+      if (!p2p.room) {
+        createMultiplayerLobby();
+      } else if (!p2p.isHost) {
+        showToast("Only the lobby host can invite players.", "error", 2800);
+        return;
+      }
+      if (p2p.room.players.length >= MAX_MP_PLAYERS) {
+        showToast("Lobby is already full (Max 5 players).", "error", 2800);
+        return;
+      }
+      if (p2p.room.players.some(p => p.id === friendId)) {
+        showToast("Friend is already in your lobby!", "info", 2400);
+        return;
+      }
+
+      connectAndSend(
+        friendId,
+        {
+          type: "GAME_INVITE",
+          fromId: myProfile.id,
+          fromName: myProfile.name,
+          hostId: p2p.room.hostId
+        },
+        (ok, err) => {
+          if (ok) showToast(`Invite sent to #${friendId}!`, "success", 2800);
+          else showToast(err || "Friend is not online.", "error", 3000);
+        }
+      );
+    }
+
+    function hostSetRounds(n) {
+      if (!p2p.isHost || !p2p.room || p2p.room.state !== "lobby") return;
+      p2p.room.totalRounds = n;
+      hostBroadcastRoom();
+    }
+
+    function openLobbyUI() {
+      document.getElementById("landing-screen").classList.add("hidden");
+      document.getElementById("game-screen").classList.add("hidden");
+      document.getElementById("round-modal").classList.add("hidden");
+      document.getElementById("summary-screen").classList.add("hidden");
+      document.getElementById("lobby-screen").classList.remove("hidden");
+      renderLobbyUI();
+    }
+
+    function renderLobbyUI() {
+      const r = p2p.room;
+      if (!r) return;
+
+      document.getElementById("lobby-title").textContent = `${r.hostName}'s India Lobby`;
+      document.getElementById("lobby-host-label").textContent =
+        `Host ID: #${r.hostId} • ${r.players.length} / ${MAX_MP_PLAYERS} Players`;
+
+      // Countdown Banner
+      const cdBanner = document.getElementById("lobby-countdown-banner");
+      cdBanner.classList.toggle("hidden", r.state !== "countdown");
+      if (r.state === "countdown") {
+        document.getElementById("lobby-countdown-num").textContent = `${r.countdown}s`;
+      }
+
+      // Rounds picker
+      document.querySelectorAll("#lobby-rounds-group .seg-btn").forEach(btn => {
+        btn.classList.toggle("active", Number(btn.dataset.rounds) === r.totalRounds);
+        btn.disabled = !p2p.isHost || r.state !== "lobby";
+      });
+
+      // Player Slots (Max 5)
+      const slotsEl = document.getElementById("lobby-slots");
+      let html = r.players
+        .map(p => `
+          <div class="player-slot">
+            <div class="list-card-info">
+              <div class="list-card-name">
+                <span>${p.isHost ? "👑 " : ""}${esc(p.name)}</span>
+                ${p.id === myProfile.id ? `<span class="status-tag online">YOU</span>` : ""}
+              </div>
+              <div class="list-card-sub">ID: #${esc(p.id)}</div>
+            </div>
+            <span class="ready-pill ${p.ready ? "is-ready" : "waiting"}">${p.ready ? "✓ READY" : "WAITING"}</span>
+          </div>
+        `)
+        .join("");
+
+      for (let i = r.players.length; i < MAX_MP_PLAYERS; i++) {
+        html += `<div class="player-slot empty">Slot ${i + 1} — Open for friend invite (optional)</div>`;
+      }
+      slotsEl.innerHTML = html;
+
+      // Ready button state
+      const me = r.players.find(p => p.id === myProfile.id);
+      const readyBtn = document.getElementById("btn-lobby-ready");
+      if (me && me.ready) {
+        readyBtn.textContent = "Cancel Ready";
+        readyBtn.classList.add("cancel");
+      } else {
+        readyBtn.textContent = "✓ I'm Ready";
+        readyBtn.classList.remove("cancel");
+      }
+
+      document.getElementById("lobby-invite-section").classList.toggle("hidden", !p2p.isHost);
+      renderLobbyOnlineFriends();
+    }
+
+    function renderLobbyOnlineFriends() {
+      const box = document.getElementById("lobby-online-friends");
+      if (!box || !p2p.room || !p2p.isHost) return;
+
+      const inRoomIds = new Set(p2p.room.players.map(p => p.id));
+      const onlineFriends = p2p.friends.filter(f => {
+        const pr = p2p.presence.get(f.id);
+        return pr && pr.online && !inRoomIds.has(f.id);
+      });
+
+      if (!onlineFriends.length) {
+        box.innerHTML = `<div class="empty-state" style="padding:12px;">No online friends available to invite right now. Make sure your friend has ROADBOOK open and accepted your friend request!</div>`;
+        return;
+      }
+
+      box.innerHTML = onlineFriends
+        .map(f => {
+          const pr = p2p.presence.get(f.id) || { status: "Online" };
+          const busy = pr.status !== "Online";
+          return `
+            <div class="list-card">
+              <div class="list-card-info">
+                <div class="list-card-name">${esc(f.name)} <span class="status-tag ${busy ? "busy" : "online"}">${esc(pr.status)}</span></div>
+                <div class="list-card-sub">ID: #${esc(f.id)}</div>
+              </div>
+              <button class="action-btn green sm" ${busy ? "disabled" : ""} onclick="inviteFriendFromList('${f.id}')">Invite</button>
+            </div>
+          `;
+        })
+        .join("");
+    }
+
+    function toggleMyReady() {
+      if (!p2p.room) return;
+      const me = p2p.room.players.find(p => p.id === myProfile.id);
+      if (!me) return;
+      const nextReady = !me.ready;
+
+      // Auto-fullscreen on phones/tablets right inside user tap gesture!
+      if (nextReady && (window.matchMedia("(pointer: coarse)").matches || window.innerWidth <= 1024)) {
+        enterFullscreen();
+      }
+
+      if (p2p.isHost) {
+        me.ready = nextReady;
+        hostEvaluateReadyCountdown();
+        hostBroadcastRoom();
+      } else if (p2p.hostConn) {
+        sendSafe(p2p.hostConn, { type: "SET_READY", fromId: myProfile.id, ready: nextReady });
+      }
+    }
+
+    function hostEvaluateReadyCountdown() {
+      if (!p2p.isHost || !p2p.room) return;
+      const r = p2p.room;
+      const activePlayers = r.players.filter(p => !p.disconnected);
+      const everyoneReady = activePlayers.length >= 2 && activePlayers.every(p => p.ready);
+
+      if (everyoneReady && r.state === "lobby") {
+        r.state = "countdown";
+        r.countdown = 10;
+        p2p.preloadedTarget = null;
+
+        // Pre-fetch the randomized road-snapped Indian city during the 10s countdown!
+        hostPrepareNextCity().then(t => { p2p.preloadedTarget = t; });
+
+        clearInterval(p2p.countdownTimer);
+        p2p.countdownTimer = setInterval(async () => {
+          if (!p2p.room || p2p.room.state !== "countdown") {
+            clearInterval(p2p.countdownTimer);
+            return;
+          }
+          p2p.room.countdown -= 1;
+          if (p2p.room.countdown <= 0) {
+            clearInterval(p2p.countdownTimer);
+            await hostStartMultiplayerRound(true);
+          } else {
+            hostBroadcastRoom();
+          }
+        }, 1000);
+      } else if (!everyoneReady && r.state === "countdown") {
+        hostCancelCountdown();
+      }
+    }
+
+    function hostCancelCountdown() {
+      clearInterval(p2p.countdownTimer);
+      if (p2p.room && p2p.room.state === "countdown") {
+        p2p.room.state = "lobby";
+        p2p.room.countdown = 10;
+      }
+    }
+
+    async function hostPrepareNextCity() {
+      // Pick random India city not recently used in this room
+      const allStates = Object.keys(INDIA_DB);
+      const usedSet = new Set((p2p.room && p2p.room.usedCities) || []);
+      let chosenState = allStates[0];
+      let chosenCity = INDIA_DB[chosenState][0];
+
+      for (let i = 0; i < 60; i++) {
+        const st = allStates[Math.floor(Math.random() * allStates.length)];
+        const arr = INDIA_DB[st];
+        const c = arr[Math.floor(Math.random() * arr.length)];
+        const key = `${c.c}|${st}`;
+        if (!usedSet.has(key)) {
+          chosenState = st;
+          chosenCity = c;
+          break;
+        }
+      }
+
+      const tempTarget = {
+        id: `${chosenCity.c}|${chosenState}`,
+        city: chosenCity.c,
+        region: chosenState,
+        anchors: chosenCity.s,
+        r: chosenCity.r || 1.6,
+        centerLat: chosenCity.s[0][0],
+        centerLng: chosenCity.s[0][1],
+        usedWayIds: new Set(),
+        usedAnchorIdxs: new Set()
+      };
+
+      const drop = await getRandomRoadDropForCity(tempTarget);
+      return {
+        id: tempTarget.id,
+        city: tempTarget.city,
+        region: tempTarget.region,
+        centerLat: tempTarget.centerLat,
+        centerLng: tempTarget.centerLng,
+        lat: drop.lat,
+        lng: drop.lng,
+        heading: drop.heading,
+        roadName: drop.roadName || ""
+      };
+    }
+
+    async function hostStartMultiplayerRound(isFreshMatch = false) {
+      if (!p2p.isHost || !p2p.room) return;
+      const r = p2p.room;
+
+      if (isFreshMatch) {
+        r.currentRound = 1;
+        r.players.forEach(p => { p.totalPoints = 0; });
+      } else {
+        r.currentRound += 1;
+      }
+
+      // Reset per-round player state
+      r.placements = [];
+      r.players.forEach(p => {
+        p.livesLeft = MAX_TRIES;
+        p.triesUsed = 0;
+        p.status = p.disconnected ? "failed" : "playing";
+        p.place = null;
+        p.roundPoints = 0;
+      });
+
+      const target = p2p.preloadedTarget || (await hostPrepareNextCity());
+      p2p.preloadedTarget = null;
+      r.usedCities.push(target.id);
+      if (r.usedCities.length > 40) r.usedCities.shift();
+
+      r.target = target;
+      r.state = "playing";
+      hostBroadcastRoom();
+    }
+
+    function hostBroadcastToast(text, kind = "info") {
+      showToast(text, kind, 4500);
+      if (!p2p.room) return;
+      p2p.room.players.forEach(p => {
+        if (p.id !== myProfile.id) {
+          sendSafe(p2p.conns.get(p.id), { type: "TOAST_EVENT", text, kind });
+        }
+      });
+    }
+
+    function hostBroadcastRoom() {
+      if (!p2p.isHost || !p2p.room) return;
+      const snapshot = JSON.parse(JSON.stringify(p2p.room));
+      p2p.room.players.forEach(p => {
+        if (p.id !== myProfile.id) {
+          sendSafe(p2p.conns.get(p.id), { type: "ROOM_STATE", room: snapshot });
+        }
+      });
+      applySyncedRoomState(snapshot);
+    }
+
+    function hostHandlePlayerProgress(playerId, msg) {
+      const r = p2p.room;
+      if (!r || r.state !== "playing") return;
+      const player = r.players.find(p => p.id === playerId);
+      if (!player || player.status !== "playing") return;
+
+      if (msg.action === "wrong") {
+        player.triesUsed = msg.triesUsed;
+        player.livesLeft = Math.max(0, MAX_TRIES - msg.triesUsed);
+        if (player.livesLeft <= 0) {
+          player.status = "failed";
+          hostBroadcastToast(`${player.name} ran out of lives!`, "error");
+        }
+      } else if (msg.action === "won") {
+        player.triesUsed = msg.triesUsed;
+        player.livesLeft = Math.max(0, MAX_TRIES - msg.triesUsed + 1);
+        player.status = "won";
+        const place = r.placements.length + 1;
+        player.place = place;
+        // Placement + lives points
+        const placeBonus = Math.max(1000, 6000 - place * 1000);
+        player.roundPoints = placeBonus;
+        player.totalPoints += placeBonus;
+        r.placements.push(player.id);
+
+        hostBroadcastToast(`🏆 ${player.name} guessed! (${ordinal(place)} Place)`, "success");
+      }
+
+      hostCheckMultiplayerRoundEnd();
+      hostBroadcastRoom();
+    }
+
+    function hostCheckMultiplayerRoundEnd() {
+      const r = p2p.room;
+      if (!r || r.state !== "playing") return;
+
+      const active = r.players.filter(p => p.status === "playing" && !p.disconnected);
+      const winners = r.players.filter(p => p.status === "won");
+      const failed = r.players.filter(p => p.status === "failed" || p.disconnected);
+
+      // EXACT KNOCKOUT RULE:
+      // 1) In 2-player: 1st player guesses -> 1 active left & 0 failed -> round over, 2nd auto-loses!
+      // 2) In 3-5 player: 2nd-last player guesses -> 1 active left & 0 failed -> round over, last auto-loses!
+      // 3) Or all players either guessed or exhausted all 5 lives (active.length === 0).
+      const lastPlayerAutoLoses = active.length === 1 && failed.length === 0 && winners.length >= 1;
+      const allDone = active.length === 0;
+
+      if (lastPlayerAutoLoses || allDone) {
+        if (lastPlayerAutoLoses) {
+          active[0].status = "failed"; // Auto-loses!
+          active[0].roundPoints = 0;
+        }
+        r.state = "round_end";
+      }
+    }
+
+    function handlePeerDroppedFromRoom(remoteId) {
+      if (!p2p.room) return;
+      if (p2p.isHost) {
+        const idx = p2p.room.players.findIndex(p => p.id === remoteId);
+        if (idx === -1) return;
+        const player = p2p.room.players[idx];
+        showToast(`${player.name} left the room.`, "info", 3000);
+
+        if (p2p.room.state === "lobby" || p2p.room.state === "countdown") {
+          p2p.room.players.splice(idx, 1);
+          hostCancelCountdown();
+          hostBroadcastRoom();
+        } else {
+          player.disconnected = true;
+          if (player.status === "playing") player.status = "failed";
+          hostCheckMultiplayerRoundEnd();
+          hostBroadcastRoom();
+        }
+      } else if (remoteId === p2p.room.hostId) {
+        showToast("Disconnected from Host.", "error", 3800);
+        cleanupMultiplayerLocal(true);
+      }
+    }
+
+    function hostReturnToLobbyFromModal() {
+      if (!p2p.isHost || !p2p.room) return;
+      p2p.room.state = "lobby";
+      p2p.room.countdown = 10;
+      p2p.room.target = null;
+      p2p.room.players.forEach(p => {
+        p.ready = false;
+        p.livesLeft = MAX_TRIES;
+        p.triesUsed = 0;
+        p.status = "playing";
+        p.place = null;
+        p.roundPoints = 0;
+      });
+      // Prune disconnected players
+      p2p.room.players = p2p.room.players.filter(p => !p.disconnected);
+      hostBroadcastRoom();
+    }
+
+    function leaveMultiplayerLobby(silent = false) {
+      if (p2p.room) {
+        if (p2p.isHost) {
+          clearInterval(p2p.countdownTimer);
+          p2p.room.players.forEach(p => {
+            if (p.id !== myProfile.id) {
+              sendSafe(p2p.conns.get(p.id), { type: "ROOM_CLOSED", reason: `${myProfile.name} closed the lobby.` });
+            }
+          });
+        } else if (p2p.hostConn) {
+          sendSafe(p2p.hostConn, { type: "LEAVE_LOBBY", fromId: myProfile.id });
+        }
+      }
+      cleanupMultiplayerLocal(!silent);
+    }
+
+    function cleanupMultiplayerLocal(goMenu = true) {
+      clearInterval(p2p.countdownTimer);
+      p2p.room = null;
+      p2p.isHost = false;
+      p2p.hostConn = null;
+      p2p.preloadedTarget = null;
+      gameState.isMultiplayer = false;
+      toggleMpStatusPopover(false);
+      document.getElementById("mp-spectate-banner").classList.add("hidden");
+      if (goMenu) returnToMenu();
+      broadcastMyProfileUpdate();
+    }
+
+    /* =========================================================================
+       APPLY AUTHORITATIVE ROOM STATE ON BOTH HOST & GUESTS
+    ========================================================================= */
+    let lastRenderedMpRoundKey = "";
+
+    function applySyncedRoomState(room) {
+      const prevState = p2p.room ? p2p.room.state : null;
+      p2p.room = room;
+
+      if (room.state === "lobby" || room.state === "countdown") {
+        lastRenderedMpRoundKey = "";
+        openLobbyUI();
+        return;
+      }
+
+      if (room.state === "playing") {
+        const roundKey = `${room.currentRound}|${room.target ? room.target.lat + "," + room.target.lng : ""}`;
+        if (prevState !== "playing" || lastRenderedMpRoundKey !== roundKey) {
+          lastRenderedMpRoundKey = roundKey;
+          startSyncedMultiplayerRoundUI(room);
+        }
+        renderMpLiveStatus();
+        syncMyMpSpectateState();
+        return;
+      }
+
+      if (room.state === "round_end") {
+        renderMpLiveStatus();
+        if (prevState !== "round_end" || document.getElementById("round-modal").classList.contains("hidden")) {
+          showMultiplayerRoundEndModal(room);
+        } else {
+          // Keep modal standings fresh if someone disconnects on modal
+          renderMultiplayerPodium(room);
+        }
+      }
+    }
+
+    function startSyncedMultiplayerRoundUI(room) {
+      gameState.isMultiplayer = true;
+      gameState.mode = "india";
+      gameState.totalRounds = room.totalRounds;
+      gameState.round = room.currentRound;
+      gameState.flatSearchIndex = buildSearchIndex("india");
+      gameState.currentGuesses = [];
+      gameState.selectedCandidate = null;
+      gameState.mpMyFinished = false;
+      gameState.currentTarget = { ...room.target };
+
+      document.getElementById("landing-screen").classList.add("hidden");
+      document.getElementById("lobby-screen").classList.add("hidden");
+      document.getElementById("round-modal").classList.add("hidden");
+      document.getElementById("summary-screen").classList.add("hidden");
+      document.getElementById("mp-spectate-banner").classList.add("hidden");
+      toggleMpStatusPopover(false);
+
+      const gameScreen = document.getElementById("game-screen");
+      gameScreen.classList.remove("hidden", "world-theme");
+      gameScreen.classList.add("mp-theme");
+
+      document.getElementById("hud-mode-label").textContent = `P2P • ${room.players.length}P`;
+      document.getElementById("hud-round-label").textContent =
+        room.totalRounds === 1 ? "INDIA KNOCKOUT" : `CITY ${room.currentRound} / ${room.totalRounds}`;
+
+      const me = room.players.find(p => p.id === myProfile.id);
+      document.getElementById("hud-score").textContent = `${(me ? me.totalPoints : 0).toLocaleString()} PTS`;
+
+      // Configure HUD buttons for Multiplayer (Swap New Street -> Status on mobile; show Status on desktop)
+      document.getElementById("btn-mp-status").classList.remove("hidden");
+      document.getElementById("btn-reroll-spot").classList.add("hidden");
+      const mobSecond = document.getElementById("mob-second-btn");
+      mobSecond.textContent = "👥 Status";
+      mobSecond.classList.add("mp-hl");
+      document.getElementById("mob-quit-btn").textContent = "✕ Leave";
+      document.getElementById("btn-quit").textContent = "✕ Leave";
+
+      renderRoundPips(room.totalRounds, room.currentRound);
+
+      // Reset guess panel
+      searchInput.value = "";
+      searchInput.disabled = false;
+      searchInput.placeholder = "Type Indian city (e.g. Jaipur, Kochi)...";
+      clearBtn.classList.add("hidden");
+      acList.classList.add("hidden");
+      submitBtn.disabled = true;
+      hintMsg.textContent = "First to guess wins! Pick a city from the list";
+      guessPanel.classList.remove("collapsed", "mobile-open", "hidden");
+      mobileFab.classList.remove("sheet-is-open", "hidden");
+      collapseBtn.textContent = "–";
+
+      updateTriesUI();
+      renderGuessHistory();
+      renderMpLiveStatus();
+      broadcastMyProfileUpdate();
+
+      loadStreetView(room.target.lat, room.target.lng, room.target.heading);
+    }
+
+    function syncMyMpSpectateState() {
+      if (!p2p.room || p2p.room.state !== "playing") return;
+      const me = p2p.room.players.find(p => p.id === myProfile.id);
+      if (!me) return;
+
+      const banner = document.getElementById("mp-spectate-banner");
+      if (me.status === "won" || me.status === "failed") {
+        gameState.mpMyFinished = true;
+        closeMobileSheet();
+        guessPanel.classList.add("hidden");
+        mobileFab.classList.add("hidden");
+        banner.classList.remove("hidden");
+        document.getElementById("mp-spectate-text").textContent =
+          me.status === "won"
+            ? `🏆 You got ${ordinal(me.place)} Place! Waiting for others...`
+            : `Out of lives! Waiting for round to finish...`;
+      } else {
+        banner.classList.add("hidden");
+      }
+    }
+
+    function toggleMpStatusPopover(forceState = null) {
+      const pop = document.getElementById("mp-status-popover");
+      const shouldShow = forceState !== null ? forceState : pop.classList.contains("hidden");
+      pop.classList.toggle("hidden", !shouldShow);
+      if (shouldShow) renderMpLiveStatus();
+    }
+
+    function renderMpLiveStatus() {
+      const list = document.getElementById("mp-status-list");
+      if (!list || !p2p.room) return;
+
+      const sorted = [...p2p.room.players].sort((a, b) => {
+        if (a.place && b.place) return a.place - b.place;
+        if (a.place) return -1;
+        if (b.place) return 1;
+        if (a.status === "failed" && b.status !== "failed") return 1;
+        if (b.status === "failed" && a.status !== "failed") return -1;
+        return b.livesLeft - a.livesLeft;
+      });
+
+      list.innerHTML = sorted
+        .map(p => {
+          const hearts =
+            "♥".repeat(p.livesLeft) +
+            `<span class="dead">${"♥".repeat(Math.max(0, MAX_TRIES - p.livesLeft))}</span>`;
+          const rowCls =
+            p.status === "won" ? "finished" : p.status === "failed" ? "out" : p.id === myProfile.id ? "is-me" : "";
+
+          let rightBadge = `<span class="mono" style="font-size:11px; color:var(--ink-soft);">${p.livesLeft}/5 lives</span>`;
+          if (p.status === "won") {
+            rightBadge = `<span class="rank-chip">${ordinal(p.place)} 🏆</span>`;
+          } else if (p.status === "failed") {
+            rightBadge = `<span class="rank-chip out">${p.disconnected ? "LEFT" : "OUT"}</span>`;
+          }
+
+          return `
+            <div class="mp-player-row ${rowCls}">
+              <div>
+                <div style="font-weight:700; font-size:13px;">${esc(p.name)}${p.id === myProfile.id ? " (You)" : ""}</div>
+                <div class="lives-hearts">${hearts} <span class="mono" style="font-size:10px; color:var(--ink-soft);">(${p.triesUsed} used)</span></div>
+              </div>
+              ${rightBadge}
+            </div>
+          `;
+        })
+        .join("");
+    }
+
+    function renderMultiplayerPodium(room) {
+      const box = document.getElementById("rm-mp-podium");
+      box.classList.remove("hidden");
+
+      const sorted = [...room.players].sort((a, b) => {
+        if (a.place && b.place) return a.place - b.place;
+        if (a.place) return -1;
+        if (b.place) return 1;
+        return b.totalPoints - a.totalPoints;
+      });
+
+      box.innerHTML = sorted
+        .map(p => {
+          const isFirst = p.place === 1;
+          const isLoser = p.status !== "won";
+          const medal = p.place === 1 ? "🥇 1st" : p.place === 2 ? "🥈 2nd" : p.place === 3 ? "🥉 3rd" : p.place ? `${ordinal(p.place)}` : "✕ LOST";
+          return `
+            <div class="podium-row ${isFirst ? "first" : isLoser ? "loser" : ""}">
+              <div>
+                <strong>${medal} — ${esc(p.name)}${p.id === myProfile.id ? " (You)" : ""}</strong>
+                <div class="mono" style="font-size:11px; color:var(--ink-soft);">
+                  ${p.status === "won" ? `Guessed in ${p.triesUsed}/${MAX_TRIES} tries` : p.disconnected ? "Disconnected" : `Used ${p.triesUsed}/${MAX_TRIES} lives — Lost`}
+                </div>
+              </div>
+              <div class="mono" style="font-weight:700; text-align:right;">
+                <div>+${p.roundPoints.toLocaleString()}</div>
+                ${room.totalRounds > 1 ? `<div style="font-size:10.5px; color:var(--ink-soft);">Total: ${p.totalPoints.toLocaleString()}</div>` : ""}
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+    }
+
+    function showMultiplayerRoundEndModal(room) {
+      closeMobileSheet();
+      toggleMpStatusPopover(false);
+      document.getElementById("mp-spectate-banner").classList.add("hidden");
+      document.getElementById("round-modal").classList.remove("hidden");
+
+      const me = room.players.find(p => p.id === myProfile.id);
+      const iWon = me && me.status === "won";
+      const isMatchOver = room.currentRound >= room.totalRounds;
+
+      if (iWon && me.place === 1) {
+        const stats = loadStats();
+        stats.mpWins = (stats.mpWins || 0) + 1;
+        saveStats(stats);
+      }
+
+      const verdictEl = document.getElementById("rm-verdict");
+      verdictEl.className = `ticket-verdict ${iWon ? "won" : "lost"}`;
+      if (iWon) {
+        verdictEl.textContent = `YOU FINISHED ${ordinal(me.place).toUpperCase()} PLACE!`;
+      } else {
+        verdictEl.textContent = "ROUND OVER — YOU LOST THIS CITY";
+      }
+
+      document.getElementById("rm-actual-city").textContent = `Answer: ${room.target.city}, ${room.target.region}`;
+      const roadStr = room.target.roadName ? `${room.target.roadName} • ` : "";
+      document.getElementById("rm-actual-coords").textContent =
+        `This was the answer • ${roadStr}${room.target.lat.toFixed(4)}°, ${room.target.lng.toFixed(4)}°`;
+
+      const ptsEl = document.getElementById("rm-points");
+      ptsEl.textContent = `+${(me ? me.roundPoints : 0).toLocaleString()}`;
+      ptsEl.classList.toggle("zero", !me || me.roundPoints === 0);
+      document.getElementById("rm-points-sub").textContent = isMatchOver ? "MATCH COMPLETE" : `CITY ${room.currentRound} OF ${room.totalRounds}`;
+
+      document.getElementById("rm-solo-metrics").classList.add("hidden");
+      renderMultiplayerPodium(room);
+
+      const nextBtn = document.getElementById("btn-next-round");
+      const leaveBtn = document.getElementById("btn-rm-leave-mp");
+      leaveBtn.classList.remove("hidden");
+
+      if (p2p.isHost) {
+        nextBtn.disabled = false;
+        nextBtn.textContent = isMatchOver ? "Back to Lobby (Play Again) →" : `Start Next City (${room.currentRound + 1}/${room.totalRounds}) →`;
+      } else {
+        nextBtn.disabled = true;
+        nextBtn.textContent = isMatchOver ? "Waiting for Host to return to Lobby..." : "Waiting for Host to start Next City...";
+      }
+
+      renderResultRevealMap(room.target, gameState.currentGuesses);
+    }
+
+    /* =========================================================================
+       KEYLESS 360° STREET VIEW LOADER
+    ========================================================================= */
+    function showLoader(message) {
+      const loader = document.getElementById("sv-loader");
+      document.getElementById("loader-status").textContent = message || "SNAPPING TO RANDOM CITY ROAD...";
+      loader.classList.remove("hidden", "fade-out");
+    }
+
+    function loadStreetView(lat, lng, heading) {
+      const iframe = document.getElementById("streetview-frame");
+      const loader = document.getElementById("sv-loader");
+      document.getElementById("loader-status").textContent = "LOADING 360° STREET VIEW...";
+      loader.classList.remove("hidden", "fade-out");
+
+      const url = `https://maps.google.com/maps?layer=c&cbll=${lat},${lng}&cbp=12,${heading},0,0,0&output=svembed`;
+      iframe.src = "about:blank";
+      setTimeout(() => { iframe.src = url; }, 45);
+
+      let settled = false;
+      const hideLoader = () => {
+        if (settled) return;
+        settled = true;
+        loader.classList.add("fade-out");
+        setTimeout(() => loader.classList.add("hidden"), 340);
+      };
+
+      iframe.onload = () => {
+        if (iframe.src && iframe.src !== "about:blank") setTimeout(hideLoader, 260);
+      };
+      setTimeout(hideLoader, 2400);
+    }
+
+    /* =========================================================================
+       DATABASE SEARCH INDEX & AUTOCOMPLETE
+    ========================================================================= */
+    function buildSearchIndex(mode) {
+      const db = mode === "india" ? INDIA_DB : WORLD_DB;
+      const list = [];
+      for (const [region, cities] of Object.entries(db)) {
+        for (const item of cities) {
+          const [centerLat, centerLng] = item.s[0];
+          const aliasStr = item.a ? ` ${item.a}` : "";
+          list.push({
+            id: `${item.c}|${region}`,
+            city: item.c,
+            region,
+            display: `${item.c}, ${region}`,
+            searchKey: `${item.c} ${region}${aliasStr}`.toLowerCase(),
+            centerLat,
+            centerLng
+          });
+        }
+      }
+      return list.sort((a, b) => a.city.localeCompare(b.city));
+    }
+
+    function pickRandomCitySolo(mode) {
+      const db = mode === "india" ? INDIA_DB : WORLD_DB;
+      const allRegions = Object.keys(db);
+      let pool = allRegions.filter(r => !gameState.usedRegions.has(r));
+      if (!pool.length) pool = allRegions;
+
+      let chosenRegion = pool[0];
+      let chosenCity = db[chosenRegion][0];
+
+      for (let attempt = 0; attempt < 50; attempt++) {
+        const reg = pool[Math.floor(Math.random() * pool.length)];
+        const cities = db[reg];
+        const cityObj = cities[Math.floor(Math.random() * cities.length)];
+        const cityId = `${cityObj.c}|${reg}`;
+        if (!gameState.recentCities.includes(cityId)) {
+          chosenRegion = reg;
+          chosenCity = cityObj;
+          break;
+        }
+      }
+
+      const cityId = `${chosenCity.c}|${chosenRegion}`;
+      gameState.usedRegions.add(chosenRegion);
+      gameState.recentCities.push(cityId);
+      if (gameState.recentCities.length > 50) gameState.recentCities.shift();
+
+      return {
+        id: cityId,
+        city: chosenCity.c,
+        region: chosenRegion,
+        anchors: chosenCity.s,
+        r: chosenCity.r || 1.6,
+        centerLat: chosenCity.s[0][0],
+        centerLng: chosenCity.s[0][1],
+        lat: chosenCity.s[0][0],
+        lng: chosenCity.s[0][1],
+        heading: 0,
+        roadName: "",
+        usedWayIds: new Set(),
+        usedAnchorIdxs: new Set()
+      };
+    }
+
+    const searchInput = document.getElementById("city-search");
+    const acList = document.getElementById("autocomplete-list");
+    const clearBtn = document.getElementById("btn-clear-search");
+    const submitBtn = document.getElementById("btn-submit-guess");
+    const hintMsg = document.getElementById("input-hint-msg");
+
+    function getAlreadyGuessedIds() {
+      return new Set(gameState.currentGuesses.map(g => g.id));
+    }
+
+    function renderSuggestions(query, forceShow = false) {
+      const q = query.trim().toLowerCase();
+      clearBtn.classList.toggle("hidden", !q);
+
+      if (
+        gameState.selectedCandidate &&
+        searchInput.value.trim().toLowerCase() !== gameState.selectedCandidate.city.toLowerCase() &&
+        searchInput.value.trim().toLowerCase() !== gameState.selectedCandidate.display.toLowerCase()
+      ) {
+        gameState.selectedCandidate = null;
+        submitBtn.disabled = true;
+      }
+
+      if (!q && !forceShow) {
+        acList.classList.add("hidden");
+        acList.innerHTML = "";
+        activeAcIndex = -1;
+        return;
+      }
+
+      const guessedIds = getAlreadyGuessedIds();
+      const allMatches = q
+        ? gameState.flatSearchIndex.filter(item => item.searchKey.includes(q))
+        : gameState.flatSearchIndex;
+
+      allMatches.sort((a, b) => {
+        const aStarts = a.city.toLowerCase().startsWith(q) ? 0 : 1;
+        const bStarts = b.city.toLowerCase().startsWith(q) ? 0 : 1;
+        if (aStarts !== bStarts) return aStarts - bStarts;
+        return a.city.localeCompare(b.city);
+      });
+
+      const shown = allMatches.slice(0, 12);
+
+      if (!shown.length) {
+        acList.innerHTML = `
+          <div class="ac-meta"><span>0 matches</span><span>Not in database</span></div>
+          <div class="ac-item" style="color:var(--vermilion);cursor:default;font-weight:600;">
+            "${esc(query.trim())}" is not in this mode's city list.
+          </div>
+        `;
+        acList.classList.remove("hidden");
+        activeAcIndex = -1;
+        acList._shown = [];
+        hintMsg.innerHTML = `<span class="err">City not in game database</span>`;
+        return;
+      }
+
+      hintMsg.textContent = "Pick a suggested city from the game database";
+      const metaLabel = q
+        ? `${allMatches.length} matching ${allMatches.length === 1 ? "city" : "cities"}`
+        : `${gameState.flatSearchIndex.length} cities available in mode`;
+
+      acList.innerHTML =
+        `<div class="ac-meta"><span>${metaLabel}</span><span>Tap to select</span></div>` +
+        shown
+          .map((item, idx) => {
+            const isUsed = guessedIds.has(item.id);
+            return `
+              <div class="ac-item ${isUsed ? "used" : ""}" data-idx="${idx}">
+                <span class="ac-city">${esc(item.city)}</span>
+                <span class="ac-region">${isUsed ? "TRIED" : esc(item.region)}</span>
+              </div>
+            `;
+          })
+          .join("");
+
+      acList.classList.remove("hidden");
+      activeAcIndex = -1;
+      acList._shown = shown;
+
+      const exact = shown.find(item => !guessedIds.has(item.id) && item.city.toLowerCase() === q);
+      if (exact) {
+        gameState.selectedCandidate = exact;
+        submitBtn.disabled = false;
+      }
+
+      acList.querySelectorAll(".ac-item").forEach((el, idx) => {
+        el.addEventListener("click", () => {
+          const item = shown[idx];
+          if (!item || guessedIds.has(item.id)) return;
+          selectCityCandidate(item);
+        });
+      });
+    }
+
+    function selectCityCandidate(item) {
+      gameState.selectedCandidate = item;
+      searchInput.value = item.city;
+      clearBtn.classList.remove("hidden");
+      acList.classList.add("hidden");
+      submitBtn.disabled = false;
+      hintMsg.textContent = `Selected: ${item.display}`;
+      submitBtn.focus();
+    }
+
+    searchInput.addEventListener("input", e => renderSuggestions(e.target.value));
+    searchInput.addEventListener("focus", () => {
+      if (!gameState.selectedCandidate) renderSuggestions(searchInput.value, true);
+    });
+
+    searchInput.addEventListener("keydown", e => {
+      const shown = acList._shown || [];
+      const guessedIds = getAlreadyGuessedIds();
+      if (e.key === "ArrowDown" && shown.length) {
+        e.preventDefault();
+        activeAcIndex = (activeAcIndex + 1) % shown.length;
+        acList.querySelectorAll(".ac-item").forEach((el, i) => el.classList.toggle("active", i === activeAcIndex));
+      } else if (e.key === "ArrowUp" && shown.length) {
+        e.preventDefault();
+        activeAcIndex = (activeAcIndex - 1 + shown.length) % shown.length;
+        acList.querySelectorAll(".ac-item").forEach((el, i) => el.classList.toggle("active", i === activeAcIndex));
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        if (gameState.selectedCandidate && !guessedIds.has(gameState.selectedCandidate.id)) {
+          submitCityGuess();
+          return;
+        }
+        const pick = activeAcIndex >= 0 ? shown[activeAcIndex] : shown.find(item => !guessedIds.has(item.id));
+        if (pick && !guessedIds.has(pick.id)) {
+          selectCityCandidate(pick);
+          submitCityGuess();
+        }
+      } else if (e.key === "Escape") {
+        acList.classList.add("hidden");
+      }
+    });
+
+    clearBtn.addEventListener("click", () => {
+      searchInput.value = "";
+      gameState.selectedCandidate = null;
+      submitBtn.disabled = true;
+      clearBtn.classList.add("hidden");
+      renderSuggestions("", true);
+      searchInput.focus();
+    });
+
+    document.addEventListener("click", e => {
+      if (!e.target.closest
+
