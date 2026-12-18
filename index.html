@@ -2703,7 +2703,9 @@
       isHost: false,
       hostConn: null,             // Guest's connection to Host
       countdownTimer: null,
-      preloadedTarget: null
+      preloadedTarget: null,
+      countdownToken: 0,
+      heartbeatTimer: null
     };
 
     // Active Gameplay State (Solo or MP)
@@ -2883,10 +2885,11 @@
     async function fetchOverpassRoads(lat, lng, radiusKm) {
       const radiusM = Math.round(radiusKm * 1000);
       const query = `[out:json][timeout:4];way["highway"~"^(primary|secondary|trunk|tertiary)$"]["tunnel"!="yes"]["bridge"!="yes"]["access"!="private"](around:${radiusM},${lat},${lng});out geom qt 90;`;
-
-      for (const endpoint of OVERPASS_MIRRORS) {
+      // Hit the public mirrors concurrently: the first useful response wins,
+      // and curated city anchors remain the fallback if both time out.
+      const requests = OVERPASS_MIRRORS.map(async endpoint => {
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 2400);
+        const timer = setTimeout(() => controller.abort(), 2300);
         try {
           const res = await fetch(endpoint, {
             method: "POST",
@@ -2894,17 +2897,17 @@
             body: "data=" + encodeURIComponent(query),
             signal: controller.signal
           });
-          clearTimeout(timer);
-          if (!res.ok) continue;
+          if (!res.ok) return [];
           const json = await res.json();
-          if (json && Array.isArray(json.elements) && json.elements.length > 0) {
-            return json.elements;
-          }
+          return json && Array.isArray(json.elements) ? json.elements : [];
         } catch (e) {
+          return [];
+        } finally {
           clearTimeout(timer);
         }
-      }
-      return [];
+      });
+      const results = await Promise.all(requests);
+      return results.find(rows => rows.length) || [];
     }
 
     function extractRoadSegments(ways, centerLat, centerLng, maxRadiusKm) {
@@ -3000,7 +3003,8 @@
     function setP2PStatusDot(state) {
       const dot = document.getElementById("p2p-status-dot");
       const lbl = document.getElementById("profile-p2p-status");
-      dot.className = `p2p-dot ${state}`;
+      if (dot) dot.className = `p2p-dot ${state}`;
+      if (!lbl) return;
       if (state === "online") lbl.textContent = "P2P NETWORK ONLINE";
       else if (state === "offline") lbl.textContent = "P2P DISCONNECTED";
       else lbl.textContent = "CONNECTING P2P...";
@@ -3031,6 +3035,7 @@
       });
 
       p2p.peer.on("disconnected", () => {
+        p2p.ready = false;
         setP2PStatusDot("");
         setTimeout(() => {
           if (p2p.peer && !p2p.peer.destroyed && p2p.peer.disconnected) {
@@ -3041,7 +3046,10 @@
 
       p2p.peer.on("error", err => {
         if (err && err.type === "unavailable-id") {
-          // Rare collision: generate a fresh 5-digit ID
+          // Rare collision: regenerate the permanent device ID and reconnect.
+          try { if (p2p.peer && !p2p.peer.destroyed) p2p.peer.destroy(); } catch (e) {}
+          p2p.peer = null;
+          p2p.ready = false;
           myProfile.id = String(10000 + Math.floor(Math.random() * 90000));
           saveProfile(myProfile);
           updateProfileUI();
@@ -3049,10 +3057,12 @@
         }
       });
 
-      // Live Presence Heartbeat every 12 seconds
-      setInterval(() => {
-        if (p2p.ready) pingAllFriends(false);
-      }, 12000);
+      // Live Presence Heartbeat every 12 seconds (one timer per device).
+      if (!p2p.heartbeatTimer) {
+        p2p.heartbeatTimer = setInterval(() => {
+          if (p2p.ready) pingAllFriends(false);
+        }, 12000);
+      }
     }
 
     function wireDataConnection(conn) {
@@ -3308,13 +3318,13 @@
             sendSafe(conn, { type: "JOIN_REJECTED", reason: "Match already started!" });
             return;
           }
-          const exists = p2p.room.players.find(p => p.id === msg.fromId);
+          const exists = p2p.room.players.find(p => p.id === remoteId);
           if (!exists && p2p.room.players.length >= MAX_MP_PLAYERS) {
             sendSafe(conn, { type: "JOIN_REJECTED", reason: "Lobby is full (Max 5 players)." });
             return;
           }
           if (!exists) {
-            p2p.room.players.push(createRoomPlayer(msg.fromId, msg.fromName || `Player #${msg.fromId}`, false));
+            p2p.room.players.push(createRoomPlayer(remoteId, msg.fromName || `Player #${remoteId}`, false));
           } else {
             exists.name = msg.fromName || exists.name;
             exists.disconnected = false;
@@ -3327,7 +3337,7 @@
 
         case "UPDATE_NAME": {
           if (p2p.isHost && p2p.room) {
-            const p = p2p.room.players.find(x => x.id === msg.fromId);
+            const p = p2p.room.players.find(x => x.id === remoteId);
             if (p) { p.name = msg.fromName; hostBroadcastRoom(); }
           }
           break;
@@ -3335,7 +3345,7 @@
 
         case "SET_READY": {
           if (p2p.isHost && p2p.room && (p2p.room.state === "lobby" || p2p.room.state === "countdown")) {
-            const p = p2p.room.players.find(x => x.id === msg.fromId);
+            const p = p2p.room.players.find(x => x.id === remoteId);
             if (p) {
               p.ready = !!msg.ready;
               hostEvaluateReadyCountdown();
@@ -3346,13 +3356,13 @@
         }
 
         case "LEAVE_LOBBY": {
-          handlePeerDroppedFromRoom(msg.fromId);
+          handlePeerDroppedFromRoom(remoteId);
           break;
         }
 
         case "PLAYER_PROGRESS": {
           if (p2p.isHost && p2p.room && p2p.room.state === "playing") {
-            hostHandlePlayerProgress(msg.fromId, msg);
+            hostHandlePlayerProgress(remoteId, msg);
           }
           break;
         }
@@ -3532,6 +3542,7 @@
       if (p2p.room) leaveMultiplayerLobby(true);
 
       p2p.isHost = false;
+      p2p.hostConn = null;
       connectAndSend(
         notif.hostId,
         { type: "JOIN_LOBBY", fromId: myProfile.id, fromName: myProfile.name },
@@ -3656,9 +3667,10 @@
     }
 
     function createMultiplayerLobby() {
+      // Let the local lobby open immediately; invitations become available as
+      // soon as PeerJS finishes its signaling connection.
       if (!p2p.ready) {
-        showToast("Connecting to P2P network... try again in a second.", "info", 2800);
-        return;
+        showToast("Lobby opened. P2P is still connecting; invite friends when the status turns green.", "info", 3600);
       }
 
       p2p.isHost = true;
@@ -3685,6 +3697,7 @@
     function inviteFriendFromList(friendId) {
       if (!p2p.room) {
         createMultiplayerLobby();
+        if (!p2p.room) return;
       } else if (!p2p.isHost) {
         showToast("Only the lobby host can invite players.", "error", 2800);
         return;
@@ -3848,9 +3861,14 @@
         r.state = "countdown";
         r.countdown = 10;
         p2p.preloadedTarget = null;
+        const preloadToken = ++p2p.countdownToken;
 
         // Pre-fetch the randomized road-snapped Indian city during the 10s countdown!
-        hostPrepareNextCity().then(t => { p2p.preloadedTarget = t; });
+        hostPrepareNextCity().then(t => {
+          if (p2p.room && p2p.room.state === "countdown" && p2p.countdownToken === preloadToken) {
+            p2p.preloadedTarget = t;
+          }
+        });
 
         clearInterval(p2p.countdownTimer);
         p2p.countdownTimer = setInterval(async () => {
@@ -3873,6 +3891,8 @@
 
     function hostCancelCountdown() {
       clearInterval(p2p.countdownTimer);
+      p2p.countdownToken += 1;
+      p2p.preloadedTarget = null;
       if (p2p.room && p2p.room.state === "countdown") {
         p2p.room.state = "lobby";
         p2p.room.countdown = 10;
@@ -3983,15 +4003,15 @@
       if (!player || player.status !== "playing") return;
 
       if (msg.action === "wrong") {
-        player.triesUsed = msg.triesUsed;
-        player.livesLeft = Math.max(0, MAX_TRIES - msg.triesUsed);
+        player.triesUsed = Math.min(MAX_TRIES, Math.max(player.triesUsed, Number(msg.triesUsed) || 0));
+        player.livesLeft = Math.max(0, MAX_TRIES - player.triesUsed);
         if (player.livesLeft <= 0) {
           player.status = "failed";
           hostBroadcastToast(`${player.name} ran out of lives!`, "error");
         }
       } else if (msg.action === "won") {
-        player.triesUsed = msg.triesUsed;
-        player.livesLeft = Math.max(0, MAX_TRIES - msg.triesUsed + 1);
+        player.triesUsed = Math.min(MAX_TRIES - 1, Math.max(player.triesUsed, Number(msg.triesUsed) || 0));
+        player.livesLeft = Math.max(1, MAX_TRIES - player.triesUsed);
         player.status = "won";
         const place = r.placements.length + 1;
         player.place = place;
@@ -4020,7 +4040,7 @@
       // 1) In 2-player: 1st player guesses -> 1 active left & 0 failed -> round over, 2nd auto-loses!
       // 2) In 3-5 player: 2nd-last player guesses -> 1 active left & 0 failed -> round over, last auto-loses!
       // 3) Or all players either guessed or exhausted all 5 lives (active.length === 0).
-      const lastPlayerAutoLoses = active.length === 1 && failed.length === 0 && winners.length >= 1;
+      const lastPlayerAutoLoses = active.length === 1 && winners.length >= 1;
       const allDone = active.length === 0;
 
       if (lastPlayerAutoLoses || allDone) {
@@ -4125,6 +4145,9 @@
           startSyncedMultiplayerRoundUI(room);
         }
         renderMpLiveStatus();
+        updateTriesUI();
+        const me = room.players.find(p => p.id === myProfile.id);
+        if (me) document.getElementById("hud-score").textContent = `${me.totalPoints.toLocaleString()} PTS`;
         syncMyMpSpectateState();
         return;
       }
@@ -4290,7 +4313,7 @@
               <div>
                 <strong>${medal} — ${esc(p.name)}${p.id === myProfile.id ? " (You)" : ""}</strong>
                 <div class="mono" style="font-size:11px; color:var(--ink-soft);">
-                  ${p.status === "won" ? `Guessed in ${p.triesUsed}/${MAX_TRIES} tries` : p.disconnected ? "Disconnected" : `Used ${p.triesUsed}/${MAX_TRIES} lives — Lost`}
+                  ${p.status === "won" ? `Guessed in ${p.triesUsed + 1}/${MAX_TRIES} tries` : p.disconnected ? "Disconnected" : `Used ${p.triesUsed}/${MAX_TRIES} lives — Lost`}
                 </div>
               </div>
               <div class="mono" style="font-weight:700; text-align:right;">
@@ -4398,9 +4421,11 @@
         for (const item of cities) {
           const [centerLat, centerLng] = item.s[0];
           const aliasStr = item.a ? ` ${item.a}` : "";
+          const aliases = item.a ? Array.from(new Set([item.a, ...item.a.split(/\s+/)])) : [];
           list.push({
             id: `${item.c}|${region}`,
             city: item.c,
+            aliases,
             region,
             display: `${item.c}, ${region}`,
             searchKey: `${item.c} ${region}${aliasStr}`.toLowerCase(),
@@ -4536,7 +4561,9 @@
       activeAcIndex = -1;
       acList._shown = shown;
 
-      const exact = shown.find(item => !guessedIds.has(item.id) && item.city.toLowerCase() === q);
+      const exact = shown.find(item => !guessedIds.has(item.id) && (
+        item.city.toLowerCase() === q || (item.aliases || []).some(alias => alias.toLowerCase() === q)
+      ));
       if (exact) {
         gameState.selectedCandidate = exact;
         submitBtn.disabled = false;
@@ -4603,5 +4630,589 @@
     });
 
     document.addEventListener("click", e => {
-      if (!e.target.closest
+      const target = e.target instanceof Element ? e.target : e.target && e.target.parentElement;
+      if (!target) return;
+      if (!target.closest("#guess-panel") && !target.closest("#mobile-guess-fab")) {
+        acList.classList.add("hidden");
+      }
+    });
 
+    /* =========================================================================
+       GAMEPLAY UI, SOLO ROUND FLOW & RESULT REVEALS
+    ========================================================================= */
+    const guessPanel = document.getElementById("guess-panel");
+    const mobileFab = document.getElementById("mobile-guess-fab");
+    const collapseBtn = document.getElementById("btn-collapse-panel");
+    const panelHeader = document.getElementById("panel-header-toggle");
+
+    function isMobileGameLayout() {
+      if (!window.matchMedia) return window.innerWidth <= 680 || (window.innerHeight <= 500 && window.innerWidth > window.innerHeight);
+      return window.matchMedia("(max-width: 680px)").matches ||
+        window.matchMedia("(max-height: 500px) and (orientation: landscape)").matches;
+    }
+
+    function isPhoneOrTablet() {
+      return (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) || window.innerWidth <= 1024;
+    }
+
+    function openMobileSheet() {
+      if (gameState.mpMyFinished) return;
+      guessPanel.classList.remove("hidden");
+      guessPanel.classList.add("mobile-open");
+      mobileFab.classList.add("sheet-is-open");
+    }
+
+    function closeMobileSheet() {
+      guessPanel.classList.remove("mobile-open");
+      mobileFab.classList.remove("sheet-is-open");
+    }
+
+    function toggleGuessPanel() {
+      if (isMobileGameLayout()) {
+        if (guessPanel.classList.contains("mobile-open")) closeMobileSheet();
+        else openMobileSheet();
+      } else {
+        const collapsed = guessPanel.classList.toggle("collapsed");
+        collapseBtn.textContent = collapsed ? "+" : "–";
+      }
+    }
+
+    function renderRoundPips(total, current) {
+      const wrap = document.getElementById("round-pips");
+      if (!wrap) return;
+      const count = Math.max(1, Math.min(10, Number(total) || 1));
+      wrap.innerHTML = Array.from({ length: count }, (_, idx) => {
+        const n = idx + 1;
+        let cls = "round-pip";
+        if (n < current) cls += " done";
+        else if (n === current) cls += " active";
+        return `<div class="${cls}" aria-label="Round ${n}"></div>`;
+      }).join("");
+    }
+
+    function updateTriesUI() {
+      const used = Math.min(MAX_TRIES, gameState.currentGuesses.length);
+      const left = Math.max(0, MAX_TRIES - used);
+      const badge = document.getElementById("panel-tries-badge");
+      const fabCount = document.getElementById("fab-tries");
+      if (badge) badge.textContent = `${left} / ${MAX_TRIES} LIVES`;
+      if (fabCount) fabCount.textContent = String(left);
+
+      const track = document.getElementById("tries-track");
+      if (track) {
+        track.innerHTML = Array.from({ length: MAX_TRIES }, (_, idx) => {
+          const n = idx + 1;
+          let cls = "try-slot";
+          if (n <= used) cls += " wrong";
+          else if (n === used + 1 && left > 0) cls += " current";
+          return `<div class="${cls}">${n}</div>`;
+        }).join("");
+      }
+
+      const points = TRY_POINTS[used] || 0;
+      const possible = document.getElementById("pts-possible");
+      if (possible) possible.textContent = `${points.toLocaleString()} pts`;
+      if (submitBtn) submitBtn.disabled = !gameState.selectedCandidate || used >= MAX_TRIES || gameState.mpMyFinished;
+      if (searchInput) searchInput.disabled = used >= MAX_TRIES || gameState.mpMyFinished;
+    }
+
+    function renderGuessHistory() {
+      const box = document.getElementById("guess-history");
+      if (!box) return;
+      if (!gameState.currentGuesses.length) {
+        box.innerHTML = `<div class="guess-empty-tip">Roam the street for clues, then type a city above. Wrong guesses reveal <strong>distance</strong> and <strong>compass direction</strong> to the actual city.</div>`;
+        return;
+      }
+
+      box.innerHTML = gameState.currentGuesses.map((g, idx) => {
+        const regionBadge = g.sameRegion
+          ? `<span class="clue-pill same-region">${gameState.mode === "india" ? "SAME STATE" : "SAME COUNTRY"}</span>`
+          : "";
+        return `
+          <div class="guess-row">
+            <div class="guess-row-left">
+              <span class="guess-row-city">${idx + 1}. ${esc(g.city)}</span>
+              <span class="guess-row-sub">${esc(g.region)}</span>
+            </div>
+            <div class="guess-row-right">
+              ${regionBadge}
+              <span class="clue-pill">${esc(g.direction.arrow)} ${esc(g.direction.label)}</span>
+              <span class="clue-pill hot">${esc(formatDistance(g.distanceKm))}</span>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function clearGuessInput() {
+      searchInput.value = "";
+      gameState.selectedCandidate = null;
+      acList.classList.add("hidden");
+      acList.innerHTML = "";
+      clearBtn.classList.add("hidden");
+      hintMsg.textContent = gameState.isMultiplayer
+        ? "First to guess wins! Pick a city from the list"
+        : "Pick a suggested city from the game database";
+      updateTriesUI();
+    }
+
+    function setGameScreenForMode(mode, multiplayer = false) {
+      const screen = document.getElementById("game-screen");
+      screen.classList.remove("hidden", "world-theme", "mp-theme");
+      if (multiplayer) screen.classList.add("mp-theme");
+      else if (mode === "world") screen.classList.add("world-theme");
+
+      document.getElementById("hud-mode-label").textContent = multiplayer ? "INDIA P2P" : mode === "india" ? "INDIA" : "WORLD";
+      document.getElementById("btn-mp-status").classList.toggle("hidden", !multiplayer);
+      document.getElementById("btn-reroll-spot").classList.toggle("hidden", multiplayer);
+      document.getElementById("mob-second-btn").textContent = multiplayer ? "👥 Status" : "↻ New Street";
+      document.getElementById("mob-second-btn").classList.toggle("mp-hl", multiplayer);
+      document.getElementById("mob-quit-btn").textContent = multiplayer ? "✕ Leave" : "✕ Menu";
+      document.getElementById("btn-quit").textContent = multiplayer ? "✕ Leave" : "✕ Menu";
+    }
+
+    function resetGuessPanelForRound() {
+      gameState.currentGuesses = [];
+      gameState.selectedCandidate = null;
+      gameState.mpMyFinished = false;
+      searchInput.disabled = false;
+      searchInput.value = "";
+      searchInput.placeholder = gameState.mode === "india"
+        ? "Type Indian city (e.g. Jaipur, Kochi)..."
+        : "Type world city (e.g. Rome, Toronto)...";
+      clearBtn.classList.add("hidden");
+      acList.classList.add("hidden");
+      acList.innerHTML = "";
+      submitBtn.disabled = true;
+      hintMsg.textContent = gameState.isMultiplayer
+        ? "First to guess wins! Pick a city from the list"
+        : "Pick a suggested city from the game database";
+      guessPanel.classList.remove("collapsed", "hidden");
+      collapseBtn.textContent = "–";
+      mobileFab.classList.remove("hidden");
+      closeMobileSheet();
+      updateTriesUI();
+      renderGuessHistory();
+    }
+
+    async function startSoloGame(mode) {
+      if (mode !== "india" && mode !== "world") return;
+      if (isPhoneOrTablet()) enterFullscreen();
+
+      gameState.isMultiplayer = false;
+      gameState.mode = mode;
+      gameState.totalRounds = 5;
+      gameState.round = 0;
+      gameState.totalScore = 0;
+      gameState.roundsData = [];
+      gameState.currentTarget = null;
+      gameState.currentGuesses = [];
+      gameState.selectedCandidate = null;
+      gameState.usedRegions = new Set();
+      gameState.recentCities = [];
+      gameState.flatSearchIndex = buildSearchIndex(mode);
+      gameState.mpMyFinished = false;
+
+      document.getElementById("landing-screen").classList.add("hidden");
+      document.getElementById("lobby-screen").classList.add("hidden");
+      document.getElementById("round-modal").classList.add("hidden");
+      document.getElementById("summary-screen").classList.add("hidden");
+      document.getElementById("rm-mp-podium").classList.add("hidden");
+      document.getElementById("rm-solo-metrics").classList.remove("hidden");
+      document.getElementById("btn-rm-leave-mp").classList.add("hidden");
+      setGameScreenForMode(mode, false);
+      await startSoloRound();
+    }
+
+    async function startSoloRound() {
+      if (gameState.round >= gameState.totalRounds) {
+        showSoloSummary();
+        return;
+      }
+      gameState.round += 1;
+      gameState.currentTarget = pickRandomCitySolo(gameState.mode);
+      resetGuessPanelForRound();
+      document.getElementById("game-screen").classList.remove("hidden");
+      document.getElementById("round-modal").classList.add("hidden");
+      document.getElementById("summary-screen").classList.add("hidden");
+      document.getElementById("hud-round-label").textContent = `ROUND ${gameState.round} / ${gameState.totalRounds}`;
+      document.getElementById("hud-score").textContent = `${gameState.totalScore.toLocaleString()} PTS`;
+      document.getElementById("rm-mp-podium").classList.add("hidden");
+      document.getElementById("rm-solo-metrics").classList.remove("hidden");
+      document.getElementById("btn-rm-leave-mp").classList.add("hidden");
+      document.getElementById("btn-next-round").disabled = false;
+      document.getElementById("btn-next-round").textContent = gameState.round === gameState.totalRounds ? "View Final Atlas →" : "Next City →";
+      renderRoundPips(gameState.totalRounds, gameState.round);
+
+      showLoader("FINDING A RANDOM ROAD INSIDE THE CITY...");
+      try {
+        const drop = await getRandomRoadDropForCity(gameState.currentTarget);
+        Object.assign(gameState.currentTarget, drop);
+      } catch (err) {
+        const fallback = pickFallbackAnchorPoint(gameState.currentTarget.anchors, gameState.currentTarget.usedAnchorIdxs);
+        Object.assign(gameState.currentTarget, fallback);
+      }
+      loadStreetView(gameState.currentTarget.lat, gameState.currentTarget.lng, gameState.currentTarget.heading);
+      updateTriesUI();
+    }
+
+    function getGuessClue(candidate, target) {
+      const distanceKm = haversineKm(candidate.centerLat, candidate.centerLng, target.centerLat, target.centerLng);
+      return {
+        distanceKm,
+        direction: compassDirection(candidate.centerLat, candidate.centerLng, target.centerLat, target.centerLng),
+        sameRegion: candidate.region === target.region
+      };
+    }
+
+    function notifyProgressToHost(action, triesUsed) {
+      const payload = { type: "PLAYER_PROGRESS", action, fromId: myProfile.id, triesUsed };
+      if (p2p.isHost) {
+        hostHandlePlayerProgress(myProfile.id, payload);
+        return true;
+      }
+      if (p2p.hostConn && p2p.hostConn.open) {
+        return sendSafe(p2p.hostConn, payload);
+      }
+      showToast("Connection to the host was lost. Your move could not sync.", "error", 4500);
+      return false;
+    }
+
+    function submitCityGuess() {
+      if (!gameState.currentTarget || gameState.mpMyFinished) return;
+      const usedBefore = gameState.currentGuesses.length;
+      if (usedBefore >= MAX_TRIES) return;
+
+      let candidate = gameState.selectedCandidate;
+      if (!candidate) {
+        const q = searchInput.value.trim().toLowerCase();
+        candidate = gameState.flatSearchIndex.find(item =>
+          item.city.toLowerCase() === q || item.display.toLowerCase() === q ||
+          (item.aliases || []).some(alias => alias.toLowerCase() === q)
+        ) || null;
+      }
+      if (!candidate) {
+        hintMsg.innerHTML = `<span class="err">Select a city from the game suggestions first.</span>`;
+        submitBtn.disabled = true;
+        return;
+      }
+      if (gameState.currentGuesses.some(g => g.id === candidate.id)) {
+        hintMsg.innerHTML = `<span class="err">You have already tried that city.</span>`;
+        return;
+      }
+
+      const target = gameState.currentTarget;
+      const isCorrect = candidate.id === target.id;
+      gameState.selectedCandidate = null;
+      acList.classList.add("hidden");
+
+      if (isCorrect) {
+        const triesBeforeWin = usedBefore;
+        const triesUsedForScore = Math.min(MAX_TRIES, triesBeforeWin + 1);
+        if (gameState.isMultiplayer) {
+          searchInput.disabled = true;
+          submitBtn.disabled = true;
+          gameState.mpMyFinished = true;
+          closeMobileSheet();
+          guessPanel.classList.add("hidden");
+          mobileFab.classList.add("hidden");
+          document.getElementById("mp-spectate-banner").classList.remove("hidden");
+          document.getElementById("mp-spectate-text").textContent = "🏆 Correct city! Waiting for the round to finish...";
+          notifyProgressToHost("won", triesBeforeWin);
+          return;
+        }
+
+        const points = TRY_POINTS[triesBeforeWin] || 0;
+        const roundRecord = {
+          target: { ...target },
+          guesses: [...gameState.currentGuesses],
+          won: true,
+          triesUsed: triesUsedForScore,
+          wrongTries: triesBeforeWin,
+          points,
+          closestMiss: gameState.currentGuesses.length
+            ? [...gameState.currentGuesses].sort((a, b) => a.distanceKm - b.distanceKm)[0]
+            : null
+        };
+        gameState.roundsData.push(roundRecord);
+        gameState.totalScore += points;
+        showSoloRoundResult(roundRecord);
+        return;
+      }
+
+      const clue = getGuessClue(candidate, target);
+      const wrongRecord = {
+        id: candidate.id,
+        city: candidate.city,
+        region: candidate.region,
+        centerLat: candidate.centerLat,
+        centerLng: candidate.centerLng,
+        distanceKm: clue.distanceKm,
+        direction: clue.direction,
+        sameRegion: clue.sameRegion
+      };
+      gameState.currentGuesses.push(wrongRecord);
+      clearGuessInput();
+      renderGuessHistory();
+      updateTriesUI();
+      hintMsg.textContent = `${formatDistance(clue.distanceKm)} ${clue.direction.arrow} ${clue.direction.label}${clue.sameRegion ? (gameState.mode === "india" ? " • SAME STATE" : " • SAME COUNTRY") : ""}`;
+
+      if (gameState.isMultiplayer) {
+        notifyProgressToHost("wrong", gameState.currentGuesses.length);
+        if (gameState.currentGuesses.length >= MAX_TRIES) {
+          gameState.mpMyFinished = true;
+          searchInput.disabled = true;
+          submitBtn.disabled = true;
+          closeMobileSheet();
+          guessPanel.classList.add("hidden");
+          mobileFab.classList.add("hidden");
+          document.getElementById("mp-spectate-banner").classList.remove("hidden");
+          document.getElementById("mp-spectate-text").textContent = "Out of lives! Waiting for the round to finish...";
+        }
+        return;
+      }
+
+      if (gameState.currentGuesses.length >= MAX_TRIES) {
+        const roundRecord = {
+          target: { ...target },
+          guesses: [...gameState.currentGuesses],
+          won: false,
+          triesUsed: MAX_TRIES,
+          wrongTries: MAX_TRIES,
+          points: 0,
+          closestMiss: [...gameState.currentGuesses].sort((a, b) => a.distanceKm - b.distanceKm)[0] || null
+        };
+        gameState.roundsData.push(roundRecord);
+        showSoloRoundResult(roundRecord);
+      }
+    }
+
+    function showSoloRoundResult(record) {
+      closeMobileSheet();
+      document.getElementById("round-modal").classList.remove("hidden");
+      document.getElementById("rm-mp-podium").classList.add("hidden");
+      document.getElementById("rm-solo-metrics").classList.remove("hidden");
+      document.getElementById("btn-rm-leave-mp").classList.add("hidden");
+
+      const verdict = document.getElementById("rm-verdict");
+      verdict.className = `ticket-verdict ${record.won ? "won" : "lost"}`;
+      verdict.textContent = record.won
+        ? `SPOT ON • TRY ${record.triesUsed} OF ${MAX_TRIES}`
+        : "OUT OF LIVES • CITY NOT FOUND";
+
+      const target = record.target;
+      document.getElementById("rm-actual-city").textContent = `${target.city}, ${target.region}`;
+      const roadStr = target.roadName ? `${target.roadName} • ` : "";
+      document.getElementById("rm-actual-coords").textContent = `This was the answer • ${roadStr}${target.lat.toFixed(4)}°, ${target.lng.toFixed(4)}°`;
+
+      const pts = document.getElementById("rm-points");
+      pts.textContent = `${record.points > 0 ? "+" : ""}${record.points.toLocaleString()}`;
+      pts.classList.toggle("zero", record.points === 0);
+      document.getElementById("rm-points-sub").textContent = `OUT OF ${TRY_POINTS[0].toLocaleString()}`;
+      document.getElementById("rm-tries-used").textContent = `${record.triesUsed} / ${MAX_TRIES}`;
+      document.getElementById("rm-closest-miss").textContent = record.closestMiss
+        ? formatDistance(record.closestMiss.distanceKm)
+        : "No misses — exact!";
+      document.getElementById("rm-total-score").textContent = `${gameState.totalScore.toLocaleString()} pts`;
+
+      const nextBtn = document.getElementById("btn-next-round");
+      nextBtn.disabled = false;
+      nextBtn.textContent = gameState.round >= gameState.totalRounds ? "View Final Atlas →" : "Next City →";
+      renderResultRevealMap(target, record.guesses);
+    }
+
+    function destroyLeafletMap(mapRef) {
+      if (!mapRef) return null;
+      try { mapRef.remove(); } catch (e) {}
+      return null;
+    }
+
+    function renderResultRevealMap(target, guesses = []) {
+      const mapEl = document.getElementById("result-map");
+      resultMap = destroyLeafletMap(resultMap);
+      mapEl.innerHTML = "";
+      if (typeof L === "undefined") {
+        mapEl.innerHTML = `<div style="height:100%;display:grid;place-items:center;padding:16px;text-align:center;font:600 13px 'Space Grotesk',sans-serif;color:#4b514b;">Map tiles are unavailable offline. Answer: ${esc(target.city)}, ${esc(target.region)}.</div>`;
+        return;
+      }
+
+      resultMap = L.map(mapEl, { scrollWheelZoom: false, zoomControl: true }).setView([target.lat, target.lng], 11);
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: "© OpenStreetMap contributors"
+      }).addTo(resultMap);
+      const actual = L.marker([target.lat, target.lng]).addTo(resultMap);
+      actual.bindPopup(`<strong>${esc(target.city)}, ${esc(target.region)}</strong><br>This was the answer`).openPopup();
+
+      const bounds = [ [target.lat, target.lng] ];
+      guesses.forEach((g, idx) => {
+        if (!Number.isFinite(g.centerLat) || !Number.isFinite(g.centerLng)) return;
+        L.circleMarker([g.centerLat, g.centerLng], {
+          radius: 6,
+          color: "#c94422",
+          fillColor: "#c94422",
+          fillOpacity: 0.9,
+          weight: 2
+        }).addTo(resultMap).bindPopup(`Guess ${idx + 1}: ${esc(g.city)}`);
+        bounds.push([g.centerLat, g.centerLng]);
+      });
+      if (bounds.length > 1) resultMap.fitBounds(bounds, { padding: [24, 24], maxZoom: 11 });
+      setTimeout(() => { if (resultMap) resultMap.invalidateSize(); }, 120);
+    }
+
+    function renderSummaryMap(rounds) {
+      const mapEl = document.getElementById("summary-map");
+      summaryMap = destroyLeafletMap(summaryMap);
+      mapEl.innerHTML = "";
+      if (typeof L === "undefined") {
+        mapEl.innerHTML = `<div style="height:100%;display:grid;place-items:center;padding:16px;text-align:center;font:600 13px 'Space Grotesk',sans-serif;color:#4b514b;">Summary map unavailable offline.</div>`;
+        return;
+      }
+      const points = rounds.map(r => r.target).filter(t => t && Number.isFinite(t.lat) && Number.isFinite(t.lng));
+      if (!points.length) return;
+      summaryMap = L.map(mapEl, { scrollWheelZoom: false, zoomControl: true }).setView([points[0].lat, points[0].lng], 4);
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: "© OpenStreetMap contributors"
+      }).addTo(summaryMap);
+      const bounds = [];
+      points.forEach((t, idx) => {
+        L.marker([t.lat, t.lng]).addTo(summaryMap)
+          .bindPopup(`<strong>${idx + 1}. ${esc(t.city)}</strong><br>${esc(t.region)}`);
+        bounds.push([t.lat, t.lng]);
+      });
+      if (bounds.length > 1) summaryMap.fitBounds(bounds, { padding: [24, 24] });
+      setTimeout(() => { if (summaryMap) summaryMap.invalidateSize(); }, 120);
+    }
+
+    function showSoloSummary() {
+      resultMap = destroyLeafletMap(resultMap);
+      document.getElementById("game-screen").classList.add("hidden");
+      document.getElementById("round-modal").classList.add("hidden");
+      document.getElementById("summary-screen").classList.remove("hidden");
+      document.getElementById("sum-rank-badge").textContent = getRankBadge(gameState.totalScore, gameState.mode);
+      document.getElementById("sum-total-score").innerHTML = `${gameState.totalScore.toLocaleString()} <span>/ ${(gameState.totalRounds * TRY_POINTS[0]).toLocaleString()}</span>`;
+      document.getElementById("sum-subtitle").textContent = `${gameState.mode.toUpperCase()} MODE • ${gameState.roundsData.length} CITIES COMPLETED`;
+
+      const stats = loadStats();
+      const scoreKey = gameState.mode === "india" ? "indiaBest" : "worldBest";
+      const previousBest = Number(stats[scoreKey] || 0);
+      const isNewRecord = gameState.totalScore > previousBest;
+      if (isNewRecord) stats[scoreKey] = gameState.totalScore;
+      stats.gamesPlayed = (stats.gamesPlayed || 0) + 1;
+      saveStats(stats);
+      document.getElementById("sum-new-record").classList.toggle("hidden", !isNewRecord);
+
+      document.getElementById("sum-table-body").innerHTML = gameState.roundsData.map((r, idx) => `
+        <tr>
+          <td>${idx + 1}</td>
+          <td><strong>${esc(r.target.city)}</strong><div class="mono" style="font-size:10.5px;color:var(--ink-soft);">${esc(r.target.region)}</div></td>
+          <td>${r.won ? `Found in ${r.triesUsed}/${MAX_TRIES}` : "Not found"}</td>
+          <td style="text-align:right;font-family:'IBM Plex Mono',monospace;font-weight:700;">${r.points.toLocaleString()}</td>
+        </tr>
+      `).join("");
+      renderSummaryMap(gameState.roundsData);
+      refreshLandingStats();
+    }
+
+    function returnToMenu() {
+      resultMap = destroyLeafletMap(resultMap);
+      summaryMap = destroyLeafletMap(summaryMap);
+      document.getElementById("landing-screen").classList.remove("hidden");
+      document.getElementById("lobby-screen").classList.add("hidden");
+      document.getElementById("game-screen").classList.add("hidden");
+      document.getElementById("round-modal").classList.add("hidden");
+      document.getElementById("summary-screen").classList.add("hidden");
+      document.getElementById("mp-status-popover").classList.add("hidden");
+      document.getElementById("mp-spectate-banner").classList.add("hidden");
+      document.getElementById("btn-mp-status").classList.add("hidden");
+      document.getElementById("btn-reroll-spot").classList.remove("hidden");
+      document.getElementById("mob-second-btn").textContent = "↻ New Street";
+      document.getElementById("mob-second-btn").classList.remove("mp-hl");
+      document.getElementById("mob-quit-btn").textContent = "✕ Menu";
+      document.getElementById("btn-quit").textContent = "✕ Menu";
+      document.getElementById("streetview-frame").src = "about:blank";
+      closeMobileSheet();
+      refreshLandingStats();
+      broadcastMyProfileUpdate();
+    }
+
+    async function rerollCurrentStreet() {
+      if (!gameState.currentTarget || gameState.isMultiplayer) return;
+      showLoader("FINDING ANOTHER ROAD IN THIS CITY...");
+      try {
+        const drop = await getRandomRoadDropForCity(gameState.currentTarget);
+        Object.assign(gameState.currentTarget, drop);
+      } catch (e) {
+        Object.assign(gameState.currentTarget, pickFallbackAnchorPoint(gameState.currentTarget.anchors, gameState.currentTarget.usedAnchorIdxs));
+      }
+      loadStreetView(gameState.currentTarget.lat, gameState.currentTarget.lng, gameState.currentTarget.heading);
+    }
+
+    function resetCurrentStreetView() {
+      if (!gameState.currentTarget) return;
+      loadStreetView(gameState.currentTarget.lat, gameState.currentTarget.lng, gameState.currentTarget.heading);
+    }
+
+    function handleQuitGame() {
+      if (gameState.isMultiplayer && p2p.room) leaveMultiplayerLobby();
+      else returnToMenu();
+    }
+
+    /* =========================================================================
+       LANDING STATS, BUTTON WIRING & FIRST-LOAD INITIALIZATION
+    ========================================================================= */
+    function refreshLandingStats() {
+      const stats = loadStats();
+      const indiaCount = Object.values(INDIA_DB).reduce((sum, cities) => sum + cities.length, 0);
+      const worldCount = Object.values(WORLD_DB).reduce((sum, cities) => sum + cities.length, 0);
+      document.getElementById("hs-india").textContent = Number(stats.indiaBest || 0).toLocaleString();
+      document.getElementById("hs-world").textContent = Number(stats.worldBest || 0).toLocaleString();
+      document.getElementById("stat-mp-wins").textContent = Number(stats.mpWins || 0).toLocaleString();
+      document.getElementById("india-city-count").textContent = `${indiaCount} Cities`;
+      document.getElementById("world-city-count").textContent = `${worldCount} Cities`;
+      refreshSocialBadges();
+    }
+
+    document.getElementById("btn-submit-guess").addEventListener("click", submitCityGuess);
+    document.getElementById("btn-reset-view").addEventListener("click", resetCurrentStreetView);
+    document.getElementById("mob-reset-btn").addEventListener("click", resetCurrentStreetView);
+    document.getElementById("btn-reroll-spot").addEventListener("click", rerollCurrentStreet);
+    document.getElementById("mob-second-btn").addEventListener("click", () => {
+      if (gameState.isMultiplayer) toggleMpStatusPopover();
+      else rerollCurrentStreet();
+    });
+    document.getElementById("btn-fullscreen").addEventListener("click", toggleFullscreen);
+    document.getElementById("mob-fs-btn").addEventListener("click", toggleFullscreen);
+    document.getElementById("btn-quit").addEventListener("click", handleQuitGame);
+    document.getElementById("mob-quit-btn").addEventListener("click", handleQuitGame);
+    document.getElementById("btn-mp-status").addEventListener("click", () => toggleMpStatusPopover());
+    mobileFab.addEventListener("click", openMobileSheet);
+    document.getElementById("btn-mobile-close-sheet").addEventListener("click", closeMobileSheet);
+    collapseBtn.addEventListener("click", toggleGuessPanel);
+    panelHeader.addEventListener("click", toggleGuessPanel);
+
+    document.getElementById("btn-next-round").addEventListener("click", async () => {
+      if (gameState.isMultiplayer) {
+        if (!p2p.isHost || !p2p.room || p2p.room.state !== "round_end") return;
+        if (p2p.room.currentRound >= p2p.room.totalRounds) hostReturnToLobbyFromModal();
+        else await hostStartMultiplayerRound(false);
+      } else if (gameState.round >= gameState.totalRounds) {
+        showSoloSummary();
+      } else {
+        await startSoloRound();
+      }
+    });
+
+    document.getElementById("btn-play-again").addEventListener("click", () => startSoloGame(gameState.mode));
+    document.getElementById("btn-back-menu").addEventListener("click", returnToMenu);
+
+    refreshLandingStats();
+    updateProfileUI();
+    renderFriendsList();
+    renderNotifsList();
+    initP2P();
+    syncFullscreenButtons();
+  </script>
+</body>
+</html>
