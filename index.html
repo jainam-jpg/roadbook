@@ -1898,7 +1898,7 @@
               <button class="action-btn" id="btn-send-req" onclick="sendFriendRequestById()">Send Request</button>
             </div>
             <div id="add-id-feedback" style="font-size:12.5px; color:var(--ink-soft); margin-top:4px;">
-              Both players must have ROADBOOK open and show a green P2P status. Requests are delivered directly over WebRTC.
+              Both devices must have ROADBOOK open. Green P2P status confirms signaling; restrictive networks may also need TURN relay settings in Profile.
             </div>
           </div>
 
@@ -1948,6 +1948,17 @@
               </div>
               <button class="action-btn outline sm" onclick="copyMyPlayerId()">Copy ID</button>
             </div>
+          </div>
+          <div class="field-group" style="margin-top:14px; border-top:1px dashed rgba(24,22,20,.22); padding-top:12px;">
+            <label class="field-label" for="turn-ice-servers-input">Advanced: TURN Relay ICE Servers (Optional)</label>
+            <textarea id="turn-ice-servers-input" class="text-field" spellcheck="false"
+              placeholder='Paste TURN server JSON array from your TURN provider, e.g. [{"urls":"turn:turn.example.com:3478","username":"...","credential":"..."}]'
+              style="height:96px; min-height:96px; padding:9px 10px; resize:vertical; font-family:'IBM Plex Mono',monospace; font-size:11px; font-weight:500; line-height:1.4;"></textarea>
+            <div style="font-size:11.5px; color:var(--ink-soft); line-height:1.45;">
+              Direct P2P uses free STUN by default. Some mobile/Wi-Fi networks require TURN relay credentials. Paste your provider's ICE server array here on each device. Credentials stay in this browser's local storage; never publish a file containing private TURN credentials.
+            </div>
+            <button class="action-btn outline" onclick="saveTurnIceServers()">Save &amp; Reconnect P2P</button>
+            <div id="turn-ice-feedback" style="font-size:11.5px; color:var(--ink-soft);"></div>
           </div>
         </div>
       </div>
@@ -2643,6 +2654,7 @@
     const STATS_KEY = "roadbook_stats_v5";
     const PROFILE_KEY = "roadbook_profile_v5";
     const FRIENDS_KEY = "roadbook_friends_v5";
+    const TURN_ICE_KEY = "roadbook_turn_ice_v1";
 
     const cityRoadCache = new Map();
 
@@ -3050,8 +3062,107 @@
       });
     }
 
+    function defaultRoadbookIceServers() {
+      // Multiple STUN endpoints improve direct ICE discovery. STUN alone cannot
+      // traverse every symmetric NAT/firewall; add TURN credentials in Profile
+      // when the network requires a relay.
+      return [
+        { urls: "stun:stun.l.google.com:19302" },
+        { urls: "stun:stun1.l.google.com:19302" },
+        { urls: "stun:stun.cloudflare.com:3478" },
+        { urls: "stun:stun.cloudflare.com:443" }
+      ];
+    }
+
+    function loadCustomTurnIceServers() {
+      try {
+        const raw = localStorage.getItem(TURN_ICE_KEY);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed)) return [];
+        return parsed.filter(server => {
+          if (!server || typeof server !== "object") return false;
+          const urls = Array.isArray(server.urls) ? server.urls : [server.urls];
+          return urls.length > 0 && urls.every(url => typeof url === "string" && /^(turn|turns):/i.test(url))
+            && typeof server.username === "string" && server.username.length > 0
+            && typeof server.credential === "string" && server.credential.length > 0;
+        });
+      } catch (e) {
+        console.warn("ROADBOOK: saved TURN configuration is invalid", e);
+        return [];
+      }
+    }
+
+    function saveTurnIceServers() {
+      const input = document.getElementById("turn-ice-servers-input");
+      const feedback = document.getElementById("turn-ice-feedback");
+      const raw = input ? input.value.trim() : "";
+      if (!raw) {
+        try { localStorage.removeItem(TURN_ICE_KEY); } catch (e) {}
+        if (feedback) feedback.textContent = "Custom TURN servers removed. Using STUN-only direct connections.";
+      } else {
+        let parsed;
+        try { parsed = JSON.parse(raw); }
+        catch (e) {
+          if (feedback) feedback.textContent = "Invalid JSON. Paste the ICE servers array exactly as provided by your TURN provider.";
+          return;
+        }
+        if (!Array.isArray(parsed)) {
+          if (feedback) feedback.textContent = "Expected a JSON array of TURN server objects.";
+          return;
+        }
+        const valid = parsed.filter(server => {
+          if (!server || typeof server !== "object") return false;
+          const urls = Array.isArray(server.urls) ? server.urls : [server.urls];
+          return urls.length > 0 && urls.every(url => typeof url === "string" && /^(turn|turns):/i.test(url))
+            && typeof server.username === "string" && server.username.length > 0
+            && typeof server.credential === "string" && server.credential.length > 0;
+        });
+        if (!valid.length) {
+          if (feedback) feedback.textContent = 'No valid TURN entry found. Each entry needs turn:/turns: URL(s), username and credential.';
+          return;
+        }
+        try { localStorage.setItem(TURN_ICE_KEY, JSON.stringify(valid)); }
+        catch (e) {
+          if (feedback) feedback.textContent = "Could not save TURN settings in this browser.";
+          return;
+        }
+        if (feedback) feedback.textContent = `${valid.length} TURN relay server entr${valid.length === 1 ? "y" : "ies"} saved locally.`;
+      }
+      restartP2PNetwork();
+    }
+
+    function restartP2PNetwork() {
+      if (p2p.room) {
+        showToast("Leave the current multiplayer lobby before changing network settings.", "error", 4500);
+        return;
+      }
+      const oldPeer = p2p.peer;
+      p2p.ready = false;
+      setP2PStatusDot("connecting");
+      p2p.conns.forEach(conn => { try { conn.close(); } catch (e) {} });
+      p2p.conns.clear();
+      p2p.connecting.forEach(attempt => {
+        clearTimeout(attempt.timer);
+        try { if (attempt.conn) attempt.conn.close(); } catch (e) {}
+        attempt.queue.forEach(item => item.onResult && item.onResult(false, "P2P network settings changed. Retry the request."));
+      });
+      p2p.connecting.clear();
+      if (oldPeer) {
+        try { oldPeer.destroy(); } catch (e) {}
+      }
+      p2p.peer = null;
+      setTimeout(initP2P, 350);
+    }
+
     function initP2P() {
       updateProfileUI();
+      const turnInput = document.getElementById("turn-ice-servers-input");
+      if (turnInput && !turnInput.dataset.loaded) {
+        const saved = loadCustomTurnIceServers();
+        turnInput.value = saved.length ? JSON.stringify(saved, null, 2) : "";
+        turnInput.dataset.loaded = "1";
+      }
       setP2PStatusDot("connecting");
       if (typeof Peer === "undefined") {
         p2p.ready = false;
@@ -3063,16 +3174,14 @@
       // PeerJS Cloud is the free signaling rendezvous. Game data is sent over
       // encrypted WebRTC data channels, directly between player devices.
       const peerOptions = {
-        host: "0.peerjs.com",
-        port: 443,
-        path: "/",
-        secure: true,
-        debug: 1,
-        pingInterval: 5000
-        // Do not override PeerJS 1.5.4's built-in ICE configuration here.
-        // Its defaults include STUN and the library's configured TURN endpoints.
-        // Deployments should add their own managed TURN credentials if a network
-        // requires relay traversal; never hard-code temporary public credentials.
+        // Let PeerJS select its official free PeerServer Cloud defaults. Supplying
+        // host/path manually is unnecessary and can create deployment mismatches.
+        debug: 3,
+        config: {
+          iceServers: [...defaultRoadbookIceServers(), ...loadCustomTurnIceServers()],
+          iceCandidatePoolSize: 10,
+          sdpSemantics: "unified-plan"
+        }
       };
 
       const myPeerId = toFullPeerId(myProfile.id);
@@ -3143,6 +3252,16 @@
             }
           });
           if (!matched) console.warn("PeerJS could not find the requested remote peer:", detail);
+          return;
+        }
+
+        if (type === "webrtc") {
+          const detail = getPeerErrorText(err);
+          [...p2p.connecting.keys()].forEach(shortId => failQueuedConnection(shortId, detail));
+          if (Date.now() - p2p.lastPeerErrorToast > 10000) {
+            p2p.lastPeerErrorToast = Date.now();
+            showToast(`P2P WebRTC: ${detail}`, "error", 9000);
+          }
           return;
         }
 
@@ -3220,6 +3339,20 @@
           }
         });
       });
+
+      const pc = conn.peerConnection || conn._peerConnection || conn._pc || null;
+      if (pc && !conn.__roadbookIceWired && typeof pc.addEventListener === "function") {
+        conn.__roadbookIceWired = true;
+        const logIce = () => console.info("ROADBOOK ICE", remoteId, {
+          connection: pc.connectionState,
+          ice: pc.iceConnectionState,
+          gathering: pc.iceGatheringState
+        });
+        pc.addEventListener("iceconnectionstatechange", logIce);
+        pc.addEventListener("connectionstatechange", logIce);
+        pc.addEventListener("icecandidateerror", event => console.warn("ROADBOOK ICE candidate error", remoteId, event.errorCode, event.errorText, event.url));
+        logIce();
+      }
 
       conn.on("error", err => {
         console.warn("ROADBOOK data-channel error with", remoteId, err);
@@ -3314,8 +3447,8 @@
         conn,
         queue: [{ payload, onResult }],
         timer: setTimeout(() => {
-          failQueuedConnection(targetId, "No WebRTC data channel was established within 18 seconds. The player may be offline, still connecting, or a network/firewall may be blocking peer-to-peer traffic.");
-        }, 18000)
+          failQueuedConnection(targetId, "The devices could not finish the WebRTC data channel. If BOTH Profile indicators are green, both devices reached PeerJS signaling; the remaining failure is usually NAT/firewall traversal. Try the same Wi-Fi first. If it still fails, configure TURN relay ICE credentials in Profile on both devices (STUN alone cannot connect every mobile network).");
+        }, 25000)
       };
       p2p.connecting.set(targetId, attempt);
       wireDataConnection(conn);
@@ -3689,7 +3822,7 @@
 
       const btn = document.getElementById("btn-send-req");
       btn.disabled = true;
-      fb.textContent = `Connecting to #${targetId} over WebRTC... This can take up to 18 seconds.`;
+      fb.textContent = `Requesting a WebRTC connection to #${targetId}... Allow up to 25 seconds. Green status confirms signaling, not that this network permits a direct data channel.`;
 
       connectAndSend(
         targetId,
@@ -3701,7 +3834,7 @@
             fb.innerHTML = `<span style="color:var(--forest);font-weight:700;">Friend request sent to #${targetId}! Waiting for them to accept.</span>`;
             showToast(`Friend request sent to #${targetId}`, "success", 3200);
           } else {
-            fb.innerHTML = `<span style="color:var(--vermilion);font-weight:700;">${esc(errMsg)} Make sure they have ROADBOOK open right now.</span>`;
+            fb.innerHTML = `<span style="color:var(--vermilion);font-weight:700;">${esc(errMsg)}</span>`;
           }
         }
       );
