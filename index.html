@@ -169,6 +169,7 @@
       gap: 20px;
     }
 
+    /* Profile + Social Header Bar */
     .atlas-topbar {
       display: flex;
       align-items: center;
@@ -323,6 +324,7 @@
 
     .ledger-row strong { font-family: 'IBM Plex Mono', monospace; font-size: 14.5px; }
 
+    /* Mode Cards */
     .mode-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1084,6 +1086,7 @@
 
     .rank-chip.out { background: var(--vermilion); }
 
+    /* Non-intrusive Waiting Banner (when you already guessed in a 3-5 player game) */
     #mp-spectate-banner {
       position: fixed;
       left: 50%;
@@ -1426,6 +1429,7 @@
     .metric-lbl { font-family: 'IBM Plex Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-soft); margin-bottom: 3px; }
     .metric-val { font-family: 'IBM Plex Mono', monospace; font-size: 14px; font-weight: 700; }
 
+    /* Multiplayer Standings Table inside Round Modal */
     .mp-podium-list {
       display: flex;
       flex-direction: column;
@@ -1736,6 +1740,7 @@
   ======================================================================== -->
   <section id="landing-screen">
     <div class="atlas-shell">
+      <!-- Top Bar: Profile ID + Friends + Notifications -->
       <div class="atlas-topbar">
         <div class="profile-chip" onclick="openSocialModal('profile')" title="Edit Profile Name & Copy Player ID">
           <span class="p2p-dot" id="p2p-status-dot"></span>
@@ -1785,6 +1790,7 @@
       </div>
 
       <div class="mode-grid">
+        <!-- India Solo -->
         <article class="mode-card india">
           <div>
             <div class="mode-ribbon">
@@ -1804,6 +1810,7 @@
           <button class="btn-launch" onclick="startSoloGame('india')">Play India Solo →</button>
         </article>
 
+        <!-- International Solo -->
         <article class="mode-card world">
           <div>
             <div class="mode-ribbon">
@@ -1823,6 +1830,7 @@
           <button class="btn-launch" onclick="startSoloGame('world')">Play World Solo →</button>
         </article>
 
+        <!-- India Serverless P2P Multiplayer -->
         <article class="mode-card mp-featured">
           <div class="mp-featured-grid">
             <div>
@@ -1865,6 +1873,7 @@
       </div>
 
       <div class="dialog-body">
+        <!-- Tab 1: Friends List -->
         <div id="tab-friends" class="social-tab-pane">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
             <span class="field-label">Your Friends (Live P2P Status)</span>
@@ -1873,6 +1882,7 @@
           <div id="friends-list-container" style="display:flex; flex-direction:column; gap:8px;"></div>
         </div>
 
+        <!-- Tab 2: Search & Add by ID -->
         <div id="tab-add" class="social-tab-pane hidden">
           <div class="field-group">
             <label class="field-label" for="friend-id-input">Enter Friend's 5-Digit Player ID</label>
@@ -1888,7 +1898,7 @@
               <button class="action-btn" id="btn-send-req" onclick="sendFriendRequestById()">Send Request</button>
             </div>
             <div id="add-id-feedback" style="font-size:12.5px; color:var(--ink-soft); margin-top:4px;">
-              Both players must have ROADBOOK open to exchange a serverless P2P friend request.
+              Both devices must have ROADBOOK open. Green P2P status confirms signaling; restrictive networks may also need TURN relay settings in Profile.
             </div>
           </div>
 
@@ -1904,11 +1914,13 @@
           </div>
         </div>
 
+        <!-- Tab 3: Notifications (Friend Requests + Game Invites) -->
         <div id="tab-notifs" class="social-tab-pane hidden">
           <span class="field-label" style="display:block; margin-bottom:8px;">Pending Requests &amp; Match Invites</span>
           <div id="notifs-list-container" style="display:flex; flex-direction:column; gap:8px;"></div>
         </div>
 
+        <!-- Tab 4: Profile -->
         <div id="tab-profile" class="social-tab-pane hidden">
           <div class="field-group">
             <label class="field-label" for="profile-name-input">Display Name (Shown In-Game)</label>
@@ -1936,6 +1948,19 @@
               </div>
               <button class="action-btn outline sm" onclick="copyMyPlayerId()">Copy ID</button>
             </div>
+            <div id="profile-id-persistence" style="font-family:'IBM Plex Mono',monospace;font-size:10px;margin-top:6px;line-height:1.4;">VERIFYING PERMANENT DEVICE STORAGE…</div>
+            <button class="action-btn outline" style="margin-top:8px;width:100%;" onclick="restartP2PNetwork()">↻ Reconnect P2P (KEEP SAME ID)</button>
+          </div>
+          <div class="field-group" style="margin-top:14px; border-top:1px dashed rgba(24,22,20,.22); padding-top:12px;">
+            <label class="field-label" for="turn-ice-servers-input">Advanced: TURN Relay ICE Servers (Optional)</label>
+            <textarea id="turn-ice-servers-input" class="text-field" spellcheck="false"
+              placeholder='Paste TURN server JSON array from your TURN provider, e.g. [{"urls":"turn:turn.example.com:3478","username":"...","credential":"..."}]'
+              style="height:96px; min-height:96px; padding:9px 10px; resize:vertical; font-family:'IBM Plex Mono',monospace; font-size:11px; font-weight:500; line-height:1.4;"></textarea>
+            <div style="font-size:11.5px; color:var(--ink-soft); line-height:1.45;">
+              Direct P2P uses free STUN by default. Some mobile/Wi-Fi networks require TURN relay credentials. Paste your provider's ICE server array here on each device. Credentials stay in this browser's local storage; never publish a file containing private TURN credentials.
+            </div>
+            <button class="action-btn outline" onclick="saveTurnIceServers()">Save &amp; Reconnect P2P</button>
+            <div id="turn-ice-feedback" style="font-size:11.5px; color:var(--ink-soft);"></div>
           </div>
         </div>
       </div>
@@ -1960,6 +1985,7 @@
         <button class="action-btn outline sm" onclick="openSocialModal('add')">＋ Add Friend</button>
       </div>
 
+      <!-- 10-Second Auto Countdown Banner -->
       <div id="lobby-countdown-banner" class="countdown-banner hidden">
         <div>
           <div class="mono" style="font-size:11px; letter-spacing:0.08em; opacity:0.85;">ALL PLAYERS READY</div>
@@ -1968,6 +1994,7 @@
         <div class="countdown-num" id="lobby-countdown-num">10s</div>
       </div>
 
+      <!-- Match Length Selector (Host Controlled) -->
       <div class="round-picker">
         <div>
           <div class="field-label">Cities Per Match</div>
@@ -1980,8 +2007,10 @@
         </div>
       </div>
 
+      <!-- Up to 5 Player Slots -->
       <div class="lobby-slots" id="lobby-slots"></div>
 
+      <!-- Host Quick-Invite Online Friends -->
       <div id="lobby-invite-section" class="lobby-invite-box">
         <div style="display:flex; justify-content:space-between; align-items:center;">
           <span class="field-label">Invite Online Friends</span>
@@ -2008,6 +2037,7 @@
       </div>
     </div>
 
+    <!-- Real Keyless 360° Google Street View Embed -->
     <iframe
       id="streetview-frame"
       allowfullscreen
@@ -2016,6 +2046,7 @@
       title="Live 360 Street View"
     ></iframe>
 
+    <!-- Top-Left Spoiler Mask (Desktop/iPad) / Full-Width Unified Bar (Mobile) -->
     <header id="hud-top-mask" title="Location info masked">
       <div class="mask-row-1">
         <span class="mask-brand">ROADBOOK</span>
@@ -2035,6 +2066,7 @@
         <div class="round-pip"></div>
       </div>
 
+      <!-- Mobile Integrated Bar Buttons (Zero Overlap) -->
       <div class="mobile-bar-actions">
         <button class="mob-btn" id="mob-reset-btn">↺ Reset</button>
         <button class="mob-btn" id="mob-second-btn">↻ New Street</button>
@@ -2043,6 +2075,7 @@
       </div>
     </header>
 
+    <!-- Desktop / Tablet Top-Right Action Bar -->
     <div id="hud-desktop-actions">
       <button class="inst-btn mp-status-btn hidden" id="btn-mp-status" title="View live player lives & placements">👥 Status</button>
       <button class="inst-btn" id="btn-reset-view" title="Return to starting spawn street">↺ Reset</button>
@@ -2051,6 +2084,7 @@
       <button class="inst-btn quit" id="btn-quit" title="Exit to Menu">✕ Menu</button>
     </div>
 
+    <!-- Live Multiplayer Status Popover (Hidden by default — never disturbs Street View) -->
     <div id="mp-status-popover" class="hidden">
       <div class="mp-pop-head">
         <span>Live Match Status</span>
@@ -2059,13 +2093,16 @@
       <div class="mp-pop-body" id="mp-status-list"></div>
     </div>
 
+    <!-- Waiting Banner (Shown only in 3-5 player MP after you already guessed or ran out of lives) -->
     <div id="mp-spectate-banner" class="hidden">
       <span id="mp-spectate-text">🏆 You got 1st Place! Waiting for remaining players...</span>
       <button class="toast-btn" onclick="toggleMpStatusPopover(true)">👥 Status</button>
     </div>
 
+    <!-- Mobile Floating Trigger Button -->
     <button id="mobile-guess-fab">🔍 Guess City (<span id="fab-tries">5</span> lives)</button>
 
+    <!-- 5-Life City Guessing Panel -->
     <aside id="guess-panel">
       <div class="panel-header" id="panel-header-toggle">
         <div class="panel-title-wrap">
@@ -2136,6 +2173,7 @@
         </div>
       </div>
 
+      <!-- Multiplayer Podium / Placements (shown only in MP) -->
       <div id="rm-mp-podium" class="mp-podium-list hidden"></div>
 
       <div id="result-map"></div>
@@ -2618,25 +2656,158 @@
     const STATS_KEY = "roadbook_stats_v5";
     const PROFILE_KEY = "roadbook_profile_v5";
     const FRIENDS_KEY = "roadbook_friends_v5";
+    const TURN_ICE_KEY = "roadbook_turn_ice_v1";
 
     const cityRoadCache = new Map();
 
-    function loadProfile() {
+    // Persistent device identity. A browser can block localStorage (notably in
+    // private/file contexts), so keep redundant copies in localStorage, a cookie
+    // where supported, and IndexedDB. Never rotate the visible ID just because
+    // PeerJS temporarily refuses to register it.
+    const IDENTITY_DB_NAME = "roadbook_device_identity_v1";
+    const IDENTITY_DB_STORE = "profiles";
+    let identityReady = false;
+    let identityPersistence = { localStorage: false, cookie: false, indexedDB: false };
+
+    function validStoredProfile(value) {
+      return !!(value && /^\d{5}$/.test(String(value.id || "")) &&
+        typeof value.name === "string" && value.name.trim().length > 0);
+    }
+
+    function readProfileFromLocalStorage() {
       try {
         const raw = localStorage.getItem(PROFILE_KEY);
         if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed && /^\d{5}$/.test(parsed.id) && parsed.name) return parsed;
+          const value = JSON.parse(raw);
+          if (validStoredProfile(value)) return { id: String(value.id), name: value.name.trim().slice(0, 18) };
         }
-      } catch (e) {}
-      const id = String(10000 + Math.floor(Math.random() * 90000));
-      const profile = { id, name: `Explorer-${id.slice(0, 3)}` };
-      try { localStorage.setItem(PROFILE_KEY, JSON.stringify(profile)); } catch (e) {}
-      return profile;
+      } catch (e) {
+        console.warn("ROADBOOK localStorage profile read failed:", e);
+      }
+      return null;
     }
 
-    function saveProfile(p) {
-      try { localStorage.setItem(PROFILE_KEY, JSON.stringify(p)); } catch (e) {}
+    function readProfileFromCookie() {
+      try {
+        const match = document.cookie.match(/(?:^|;\s*)roadbook_device_profile=([^;]+)/);
+        if (!match) return null;
+        const value = JSON.parse(decodeURIComponent(match[1]));
+        return validStoredProfile(value) ? { id: String(value.id), name: value.name.trim().slice(0, 18) } : null;
+      } catch (e) { return null; }
+    }
+
+    function openIdentityDB() {
+      return new Promise((resolve, reject) => {
+        if (!window.indexedDB) return reject(new Error("IndexedDB unavailable"));
+        let request;
+        try { request = indexedDB.open(IDENTITY_DB_NAME, 1); }
+        catch (error) { reject(error); return; }
+        request.onupgradeneeded = () => {
+          const db = request.result;
+          if (!db.objectStoreNames.contains(IDENTITY_DB_STORE)) db.createObjectStore(IDENTITY_DB_STORE);
+        };
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error || new Error("IndexedDB open failed"));
+        request.onblocked = () => reject(new Error("IndexedDB upgrade blocked"));
+      });
+    }
+
+    async function readProfileFromIndexedDB() {
+      const db = await openIdentityDB();
+      try {
+        return await new Promise((resolve, reject) => {
+          const tx = db.transaction(IDENTITY_DB_STORE, "readonly");
+          const req = tx.objectStore(IDENTITY_DB_STORE).get("device-profile");
+          req.onsuccess = () => {
+            const value = req.result;
+            resolve(validStoredProfile(value) ? { id: String(value.id), name: value.name.trim().slice(0, 18) } : null);
+          };
+          req.onerror = () => reject(req.error || new Error("IndexedDB read failed"));
+        });
+      } finally { db.close(); }
+    }
+
+    async function writeProfileToIndexedDB(profile) {
+      const db = await openIdentityDB();
+      try {
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction(IDENTITY_DB_STORE, "readwrite");
+          tx.objectStore(IDENTITY_DB_STORE).put({ id: profile.id, name: profile.name }, "device-profile");
+          tx.oncomplete = resolve;
+          tx.onerror = () => reject(tx.error || new Error("IndexedDB write failed"));
+          tx.onabort = () => reject(tx.error || new Error("IndexedDB write aborted"));
+        });
+      } finally { db.close(); }
+    }
+
+    async function saveProfile(p) {
+      const clean = { id: String(p.id), name: String(p.name || `Explorer-${String(p.id).slice(0, 3)}`).trim().slice(0, 18) };
+      identityPersistence.localStorage = false;
+      identityPersistence.cookie = false;
+      identityPersistence.indexedDB = false;
+
+      try {
+        localStorage.setItem(PROFILE_KEY, JSON.stringify(clean));
+        const check = JSON.parse(localStorage.getItem(PROFILE_KEY) || "null");
+        identityPersistence.localStorage = validStoredProfile(check) && check.id === clean.id;
+      } catch (e) { console.warn("ROADBOOK localStorage profile write failed:", e); }
+
+      try {
+        document.cookie = `roadbook_device_profile=${encodeURIComponent(JSON.stringify(clean))}; Max-Age=31536000; Path=/; SameSite=Lax`;
+        identityPersistence.cookie = !!document.cookie.match(/(?:^|;\s*)roadbook_device_profile=/);
+      } catch (e) {}
+
+      try {
+        await writeProfileToIndexedDB(clean);
+        identityPersistence.indexedDB = true;
+      } catch (e) {
+        console.warn("ROADBOOK IndexedDB profile write unavailable:", e);
+      }
+      updateIdentityPersistenceUI();
+      return Object.values(identityPersistence).some(Boolean);
+    }
+
+    function loadProfile() {
+      // Synchronous sources first; IndexedDB is checked before P2P is started.
+      return readProfileFromLocalStorage() || readProfileFromCookie() || null;
+    }
+
+    function updateIdentityPersistenceUI() {
+      const el = document.getElementById("profile-id-persistence");
+      if (!el) return;
+      const stores = Object.entries(identityPersistence).filter(([, ok]) => ok).map(([name]) => name);
+      if (stores.length) {
+        el.textContent = `DEVICE ID SAVED · ${stores.join(" + ")}`;
+        el.style.color = "var(--forest)";
+      } else if (identityReady) {
+        el.textContent = "WARNING: THIS BROWSER BLOCKED DEVICE STORAGE. ID MAY CHANGE AFTER CLOSING THIS APP.";
+        el.style.color = "var(--vermilion)";
+      } else {
+        el.textContent = "VERIFYING PERMANENT DEVICE STORAGE…";
+        el.style.color = "var(--ink-soft)";
+      }
+    }
+
+    const myProfile = loadProfile() || { id: "", name: "" };
+
+    async function initializeProfileAndNetwork() {
+      const localOrCookie = loadProfile();
+      let indexed = null;
+      try { indexed = await readProfileFromIndexedDB(); } catch (e) {}
+      const stored = localOrCookie || indexed;
+      if (stored) {
+        myProfile.id = stored.id;
+        myProfile.name = stored.name;
+      } else {
+        const id = generateReplacementPlayerId();
+        myProfile.id = id;
+        myProfile.name = `Explorer-${id.slice(0, 3)}`;
+      }
+      await saveProfile(myProfile);
+      identityReady = true;
+      updateProfileUI();
+      updateIdentityPersistenceUI();
+      initP2P();
     }
 
     function loadFriends() {
@@ -2644,7 +2815,7 @@
         const raw = localStorage.getItem(FRIENDS_KEY);
         if (raw) return JSON.parse(raw);
       } catch (e) {}
-      return [];
+      return []; // [{ id, name }]
     }
 
     function saveFriends() {
@@ -2663,22 +2834,30 @@
       try { localStorage.setItem(STATS_KEY, JSON.stringify(s)); } catch (e) {}
     }
 
-    const myProfile = loadProfile();
-
+    // P2P & Multiplayer State
     const p2p = {
       peer: null,
       ready: false,
-      conns: new Map(),
-      friends: loadFriends(),
-      presence: new Map(),
-      notifications: [],
-      room: null,
+      conns: new Map(),           // shortId -> active DataConnection
+      connecting: new Map(),      // shortId -> queued connection attempt
+      pendingRequests: new Map(), // requestId -> ACK waiter
+      requestCounter: 0,
+      friends: loadFriends(),     // [{ id, name }]
+      presence: new Map(),        // shortId -> { online, status, lastSeen, name }
+      notifications: [],          // [{ uid, type:'friend_req'|'game_invite', fromId, fromName, hostId?, ts }]
+      room: null,                 // Authoritative room object (synced from Host)
       isHost: false,
-      hostConn: null,
+      hostConn: null,             // Guest's connection to Host
       countdownTimer: null,
-      preloadedTarget: null
+      preloadedTarget: null,
+      countdownToken: 0,
+      heartbeatTimer: null,
+      lastPeerErrorToast: 0,
+      registrationRetries: 0,
+      registrationRetryTimer: null
     };
 
+    // Active Gameplay State (Solo or MP)
     const gameState = {
       isMultiplayer: false,
       mode: "india",
@@ -2699,18 +2878,6 @@
     let resultMap = null;
     let summaryMap = null;
     let activeAcIndex = -1;
-
-    /* =========================================================================
-       DOM ELEMENT REFERENCES
-    ========================================================================= */
-    const searchInput = document.getElementById("city-search");
-    const acList = document.getElementById("autocomplete-list");
-    const clearBtn = document.getElementById("btn-clear-search");
-    const submitBtn = document.getElementById("btn-submit-guess");
-    const hintMsg = document.getElementById("input-hint-msg");
-    const guessPanel = document.getElementById("guess-panel");
-    const mobileFab = document.getElementById("mobile-guess-fab");
-    const collapseBtn = document.getElementById("btn-collapse-panel");
 
     /* =========================================================================
        UTILITIES: TOASTS, HTML ESCAPE, ORDINALS
@@ -2766,18 +2933,6 @@
       if (!document.getElementById("game-screen").classList.contains("hidden")) return "In Game";
       if (p2p.room) return "In Lobby";
       return "Online";
-    }
-
-    function refreshLandingStats() {
-      const stats = loadStats();
-      document.getElementById("hs-india").textContent = (stats.indiaBest || 0).toLocaleString();
-      document.getElementById("hs-world").textContent = (stats.worldBest || 0).toLocaleString();
-      document.getElementById("stat-mp-wins").textContent = stats.mpWins || 0;
-
-      const indiaCount = Object.values(INDIA_DB).reduce((sum, arr) => sum + arr.length, 0);
-      const worldCount = Object.values(WORLD_DB).reduce((sum, arr) => sum + arr.length, 0);
-      document.getElementById("india-city-count").textContent = `${indiaCount} Cities`;
-      document.getElementById("world-city-count").textContent = `${worldCount} Cities`;
     }
 
     /* =========================================================================
@@ -2879,10 +3034,11 @@
     async function fetchOverpassRoads(lat, lng, radiusKm) {
       const radiusM = Math.round(radiusKm * 1000);
       const query = `[out:json][timeout:4];way["highway"~"^(primary|secondary|trunk|tertiary)$"]["tunnel"!="yes"]["bridge"!="yes"]["access"!="private"](around:${radiusM},${lat},${lng});out geom qt 90;`;
-
-      for (const endpoint of OVERPASS_MIRRORS) {
+      // Hit the public mirrors concurrently: the first useful response wins,
+      // and curated city anchors remain the fallback if both time out.
+      const requests = OVERPASS_MIRRORS.map(async endpoint => {
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 2400);
+        const timer = setTimeout(() => controller.abort(), 2300);
         try {
           const res = await fetch(endpoint, {
             method: "POST",
@@ -2890,17 +3046,17 @@
             body: "data=" + encodeURIComponent(query),
             signal: controller.signal
           });
-          clearTimeout(timer);
-          if (!res.ok) continue;
+          if (!res.ok) return [];
           const json = await res.json();
-          if (json && Array.isArray(json.elements) && json.elements.length > 0) {
-            return json.elements;
-          }
+          return json && Array.isArray(json.elements) ? json.elements : [];
         } catch (e) {
+          return [];
+        } finally {
           clearTimeout(timer);
         }
-      }
-      return [];
+      });
+      const results = await Promise.all(requests);
+      return results.find(rows => rows.length) || [];
     }
 
     function extractRoadSegments(ways, centerLat, centerLng, maxRadiusKm) {
@@ -2977,11 +3133,14 @@
        SERVERLESS P2P NETWORKING ENGINE (PEERJS WEBRTC)
     ========================================================================= */
     function toFullPeerId(shortId) {
+      // A deterministic PeerJS address is derived from the permanent visible ID.
+      // Both devices must use the same ROADBOOK build for this mapping.
       return `${PEER_PREFIX}${String(shortId).trim()}`;
     }
 
     function toShortId(fullPeerId) {
-      return String(fullPeerId || "").replace(PEER_PREFIX, "");
+      const value = String(fullPeerId || "");
+      return value.startsWith(PEER_PREFIX) ? value.slice(PEER_PREFIX.length) : "";
     }
 
     function updateProfileUI() {
@@ -2996,63 +3155,300 @@
     function setP2PStatusDot(state) {
       const dot = document.getElementById("p2p-status-dot");
       const lbl = document.getElementById("profile-p2p-status");
-      dot.className = `p2p-dot ${state}`;
+      if (dot) dot.className = `p2p-dot ${state}`;
+      if (!lbl) return;
       if (state === "online") lbl.textContent = "P2P NETWORK ONLINE";
       else if (state === "offline") lbl.textContent = "P2P DISCONNECTED";
       else lbl.textContent = "CONNECTING P2P...";
     }
 
+    function getPeerErrorText(err) {
+      const type = err && err.type ? err.type : "unknown";
+      if (type === "peer-unavailable") return "That Player ID is not currently registered online. Ask the other device to open ROADBOOK and wait until its P2P status turns green.";
+      if (["network", "server-error", "socket-error", "socket-closed"].includes(type)) {
+        return "Could not reach the free PeerJS signaling service. Check both devices' internet connections or try another network.";
+      }
+      if (type === "browser-incompatible") return "This browser does not support the WebRTC features required for multiplayer. Update Chrome or use another modern browser.";
+      if (type === "invalid-id") return "The generated PeerJS address was rejected. Refresh ROADBOOK to retry network registration.";
+      if (type === "webrtc") return "The signaling handshake started, but this network could not establish a WebRTC data channel. Try both devices on Wi-Fi or a different network.";
+      if (type === "unavailable-id") return "This Player ID is already active on another ROADBOOK session.";
+      return (err && err.message) ? String(err.message) : "Unknown PeerJS connection error.";
+    }
+
+    function generateReplacementPlayerId() {
+      const bytes = new Uint32Array(1);
+      if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(bytes);
+      else bytes[0] = Math.floor(Math.random() * 0xffffffff);
+      return String(10000 + (bytes[0] % 90000));
+    }
+
+    function failQueuedConnection(shortId, message) {
+      const attempt = p2p.connecting.get(shortId);
+      if (!attempt) return;
+      clearTimeout(attempt.timer);
+      p2p.connecting.delete(shortId);
+      try { if (attempt.conn && !attempt.conn.open) attempt.conn.close(); } catch (e) {}
+      const activeConn = p2p.conns.get(shortId);
+      if (!activeConn || !activeConn.open) markPeerPresence(shortId, false);
+      attempt.queue.forEach(item => {
+        if (item.onResult) item.onResult(false, message);
+      });
+    }
+
+    function defaultRoadbookIceServers() {
+      // Multiple STUN endpoints improve direct ICE discovery. STUN alone cannot
+      // traverse every symmetric NAT/firewall; add TURN credentials in Profile
+      // when the network requires a relay.
+      return [
+        { urls: "stun:stun.l.google.com:19302" },
+        { urls: "stun:stun1.l.google.com:19302" },
+        { urls: "stun:stun.cloudflare.com:3478" },
+        { urls: "stun:stun.cloudflare.com:443" }
+      ];
+    }
+
+    function loadCustomTurnIceServers() {
+      try {
+        const raw = localStorage.getItem(TURN_ICE_KEY);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed)) return [];
+        return parsed.filter(server => {
+          if (!server || typeof server !== "object") return false;
+          const urls = Array.isArray(server.urls) ? server.urls : [server.urls];
+          return urls.length > 0 && urls.every(url => typeof url === "string" && /^(turn|turns):/i.test(url))
+            && typeof server.username === "string" && server.username.length > 0
+            && typeof server.credential === "string" && server.credential.length > 0;
+        });
+      } catch (e) {
+        console.warn("ROADBOOK: saved TURN configuration is invalid", e);
+        return [];
+      }
+    }
+
+    function saveTurnIceServers() {
+      const input = document.getElementById("turn-ice-servers-input");
+      const feedback = document.getElementById("turn-ice-feedback");
+      const raw = input ? input.value.trim() : "";
+      if (!raw) {
+        try { localStorage.removeItem(TURN_ICE_KEY); } catch (e) {}
+        if (feedback) feedback.textContent = "Custom TURN servers removed. Using STUN-only direct connections.";
+      } else {
+        let parsed;
+        try { parsed = JSON.parse(raw); }
+        catch (e) {
+          if (feedback) feedback.textContent = "Invalid JSON. Paste the ICE servers array exactly as provided by your TURN provider.";
+          return;
+        }
+        if (!Array.isArray(parsed)) {
+          if (feedback) feedback.textContent = "Expected a JSON array of TURN server objects.";
+          return;
+        }
+        const valid = parsed.filter(server => {
+          if (!server || typeof server !== "object") return false;
+          const urls = Array.isArray(server.urls) ? server.urls : [server.urls];
+          return urls.length > 0 && urls.every(url => typeof url === "string" && /^(turn|turns):/i.test(url))
+            && typeof server.username === "string" && server.username.length > 0
+            && typeof server.credential === "string" && server.credential.length > 0;
+        });
+        if (!valid.length) {
+          if (feedback) feedback.textContent = 'No valid TURN entry found. Each entry needs turn:/turns: URL(s), username and credential.';
+          return;
+        }
+        try { localStorage.setItem(TURN_ICE_KEY, JSON.stringify(valid)); }
+        catch (e) {
+          if (feedback) feedback.textContent = "Could not save TURN settings in this browser.";
+          return;
+        }
+        if (feedback) feedback.textContent = `${valid.length} TURN relay server entr${valid.length === 1 ? "y" : "ies"} saved locally.`;
+      }
+      restartP2PNetwork();
+    }
+
+    function restartP2PNetwork() {
+      if (p2p.room) {
+        showToast("Leave the current multiplayer lobby before changing network settings.", "error", 4500);
+        return;
+      }
+      p2p.registrationRetries = 0;
+      if (p2p.registrationRetryTimer) clearTimeout(p2p.registrationRetryTimer);
+      p2p.registrationRetryTimer = null;
+      const oldPeer = p2p.peer;
+      p2p.ready = false;
+      setP2PStatusDot("connecting");
+      p2p.conns.forEach(conn => { try { conn.close(); } catch (e) {} });
+      p2p.conns.clear();
+      p2p.connecting.forEach(attempt => {
+        clearTimeout(attempt.timer);
+        try { if (attempt.conn) attempt.conn.close(); } catch (e) {}
+        attempt.queue.forEach(item => item.onResult && item.onResult(false, "P2P network settings changed. Retry the request."));
+      });
+      p2p.connecting.clear();
+      if (oldPeer) {
+        try { oldPeer.destroy(); } catch (e) {}
+      }
+      p2p.peer = null;
+      setTimeout(() => {
+        if (!identityReady) return;
+        initP2P();
+      }, 650);
+    }
+
     function initP2P() {
       updateProfileUI();
+      const turnInput = document.getElementById("turn-ice-servers-input");
+      if (turnInput && !turnInput.dataset.loaded) {
+        const saved = loadCustomTurnIceServers();
+        turnInput.value = saved.length ? JSON.stringify(saved, null, 2) : "";
+        turnInput.dataset.loaded = "1";
+      }
+      setP2PStatusDot("connecting");
       if (typeof Peer === "undefined") {
+        p2p.ready = false;
         setP2PStatusDot("offline");
+        showToast("PeerJS did not load. Check your internet connection or refresh ROADBOOK.", "error", 7000);
         return;
       }
 
+      // PeerJS Cloud is the free signaling rendezvous. Game data is sent over
+      // encrypted WebRTC data channels, directly between player devices.
+      const peerOptions = {
+        // Let PeerJS select its official free PeerServer Cloud defaults. Supplying
+        // host/path manually is unnecessary and can create deployment mismatches.
+        debug: 3,
+        config: {
+          iceServers: [...defaultRoadbookIceServers(), ...loadCustomTurnIceServers()],
+          iceCandidatePoolSize: 10,
+          sdpSemantics: "unified-plan"
+        }
+      };
+
+      const myPeerId = toFullPeerId(myProfile.id);
       try {
-        p2p.peer = new Peer(toFullPeerId(myProfile.id), { debug: 0 });
+        p2p.peer = new Peer(myPeerId, peerOptions);
       } catch (e) {
+        p2p.ready = false;
         setP2PStatusDot("offline");
+        showToast(`P2P startup failed: ${e.message || e}`, "error", 7000);
         return;
       }
 
-      p2p.peer.on("open", () => {
+      const thisPeer = p2p.peer;
+      thisPeer.on("open", registeredId => {
+        if (p2p.peer !== thisPeer) return;
         p2p.ready = true;
+        p2p.registrationRetries = 0;
+        if (p2p.registrationRetryTimer) clearTimeout(p2p.registrationRetryTimer);
+        p2p.registrationRetryTimer = null;
         setP2PStatusDot("online");
+        console.info("ROADBOOK P2P registered:", registeredId || myPeerId);
         pingAllFriends(false);
       });
 
-      p2p.peer.on("connection", conn => {
-        wireDataConnection(conn);
-      });
+      thisPeer.on("connection", conn => wireDataConnection(conn));
 
-      p2p.peer.on("disconnected", () => {
-        setP2PStatusDot("");
+      thisPeer.on("disconnected", () => {
+        if (p2p.peer !== thisPeer) return;
+        p2p.ready = false;
+        setP2PStatusDot("connecting");
+        console.warn("ROADBOOK PeerJS signaling disconnected; reconnecting...");
         setTimeout(() => {
-          if (p2p.peer && !p2p.peer.destroyed && p2p.peer.disconnected) {
-            try { p2p.peer.reconnect(); } catch (e) {}
+          if (p2p.peer === thisPeer && !thisPeer.destroyed && thisPeer.disconnected) {
+            try { thisPeer.reconnect(); } catch (e) { console.warn("Peer reconnect failed", e); }
           }
-        }, 2000);
+        }, 1800);
       });
 
-      p2p.peer.on("error", err => {
-        if (err && err.type === "unavailable-id") {
-          myProfile.id = String(10000 + Math.floor(Math.random() * 90000));
-          saveProfile(myProfile);
-          updateProfileUI();
-          setTimeout(initP2P, 400);
+      thisPeer.on("close", () => {
+        if (p2p.peer !== thisPeer) return;
+        p2p.ready = false;
+        setP2PStatusDot("offline");
+      });
+
+      thisPeer.on("error", err => {
+        if (p2p.peer !== thisPeer) return;
+        const type = err && err.type ? err.type : "unknown";
+        console.error("ROADBOOK PeerJS error:", type, err);
+
+        if (type === "unavailable-id") {
+          // Keep the five-digit device identity fixed. A closed mobile tab can
+          // take a short time to release its PeerJS registration, so retry the
+          // SAME deterministic broker ID with backoff instead of regenerating it.
+          p2p.ready = false;
+          setP2PStatusDot("offline");
+          console.warn("ROADBOOK Player ID registration is temporarily busy:", myProfile.id, err);
+          const delays = [6000, 12000, 20000];
+          if (p2p.registrationRetries < delays.length) {
+            const delay = delays[p2p.registrationRetries++];
+            try { thisPeer.destroy(); } catch (e) {}
+            if (p2p.peer === thisPeer) p2p.peer = null;
+            showToast(`Reconnecting ROADBOOK with the SAME Player ID #${myProfile.id} in ${Math.round(delay / 1000)}s. Your ID will not change.`, "info", 4500);
+            if (p2p.registrationRetryTimer) clearTimeout(p2p.registrationRetryTimer);
+            p2p.registrationRetryTimer = setTimeout(() => {
+              p2p.registrationRetryTimer = null;
+              if (identityReady && !p2p.peer) initP2P();
+            }, delay);
+          } else {
+            const status = document.getElementById("profile-p2p-status");
+            if (status) status.textContent = "PLAYER ID IN USE — CLOSE OTHER ROADBOOK TABS, THEN RECONNECT";
+            showToast(`Player ID #${myProfile.id} is still registered elsewhere. Close ROADBOOK on any other tab/device using this exact ID, then tap Reconnect P2P. Your ID has NOT been changed.`, "error", 11000);
+          }
+          return;
+        }
+
+        if (type === "peer-unavailable") {
+          const detail = String(err && err.message || "");
+          let matched = false;
+          [...p2p.connecting.keys()].forEach(shortId => {
+            if (detail.includes(toFullPeerId(shortId)) || p2p.connecting.size === 1) {
+              matched = true;
+              failQueuedConnection(shortId, getPeerErrorText(err));
+            }
+          });
+          if (!matched) console.warn("PeerJS could not find the requested remote peer:", detail);
+          return;
+        }
+
+        if (type === "webrtc") {
+          const detail = getPeerErrorText(err);
+          [...p2p.connecting.keys()].forEach(shortId => failQueuedConnection(shortId, detail));
+          if (Date.now() - p2p.lastPeerErrorToast > 10000) {
+            p2p.lastPeerErrorToast = Date.now();
+            showToast(`P2P WebRTC: ${detail}`, "error", 9000);
+          }
+          return;
+        }
+
+        if (["network", "server-error", "socket-error", "socket-closed", "browser-incompatible", "invalid-id", "invalid-key", "ssl-unavailable"].includes(type)) {
+          p2p.ready = false;
+          setP2PStatusDot("offline");
+          if (Date.now() - p2p.lastPeerErrorToast > 10000) {
+            p2p.lastPeerErrorToast = Date.now();
+            showToast(`P2P: ${getPeerErrorText(err)}`, "error", 8000);
+          }
         }
       });
 
-      setInterval(() => {
-        if (p2p.ready) pingAllFriends(false);
-      }, 12000);
+      if (!p2p.heartbeatTimer) {
+        p2p.heartbeatTimer = setInterval(() => {
+          if (p2p.ready) pingAllFriends(false);
+        }, 12000);
+      }
     }
 
     function wireDataConnection(conn) {
+      if (!conn || conn.__roadbookWired) return;
+      conn.__roadbookWired = true;
       const remoteId = toShortId(conn.peer);
+      if (!/^\d{5}$/.test(remoteId)) {
+        console.warn("Ignoring connection with invalid ROADBOOK peer id:", conn.peer);
+        try { conn.close(); } catch (e) {}
+        return;
+      }
 
       conn.on("open", () => {
+        // Prefer the newest open path. Closing an older parallel path must not
+        // erase this connection from the active peer map.
         p2p.conns.set(remoteId, conn);
         markPeerPresence(remoteId, true, null, "Online");
         sendSafe(conn, {
@@ -3061,6 +3457,16 @@
           fromName: myProfile.name,
           status: getMyActivityStatus()
         });
+
+        // If both devices initiated at once, use whichever channel opens first
+        // and flush messages queued behind the competing attempt.
+        const attempt = p2p.connecting.get(remoteId);
+        if (attempt && attempt.conn !== conn) {
+          clearTimeout(attempt.timer);
+          p2p.connecting.delete(remoteId);
+          try { if (attempt.conn && !attempt.conn.open) attempt.conn.close(); } catch (e) {}
+          attempt.queue.forEach(item => sendRequestWithAck(conn, remoteId, item.payload, item.onResult));
+        }
       });
 
       conn.on("data", msg => {
@@ -3070,64 +3476,148 @@
 
       conn.on("close", () => {
         if (p2p.conns.get(remoteId) === conn) p2p.conns.delete(remoteId);
-        markPeerPresence(remoteId, false);
-        handlePeerDroppedFromRoom(remoteId);
+        const current = p2p.conns.get(remoteId);
+        if (!current || !current.open) {
+          markPeerPresence(remoteId, false);
+          handlePeerDroppedFromRoom(remoteId);
+        }
+        const attempt = p2p.connecting.get(remoteId);
+        if (attempt && attempt.conn === conn) failQueuedConnection(remoteId, "The P2P connection closed before it was ready. Retry from Add ID.");
+        [...p2p.pendingRequests.entries()].forEach(([requestId, pending]) => {
+          // A duplicate/older connection may close while a newer channel remains
+          // alive. Only fail requests that were sent on this exact connection.
+          if (pending.targetId === remoteId && pending.conn === conn) {
+            clearTimeout(pending.timer);
+            p2p.pendingRequests.delete(requestId);
+            if (pending.onResult) pending.onResult(false, "The other device closed the P2P connection before acknowledging the request.");
+          }
+        });
       });
 
-      conn.on("error", () => {
+      const pc = conn.peerConnection || conn._peerConnection || conn._pc || null;
+      if (pc && !conn.__roadbookIceWired && typeof pc.addEventListener === "function") {
+        conn.__roadbookIceWired = true;
+        const logIce = () => console.info("ROADBOOK ICE", remoteId, {
+          connection: pc.connectionState,
+          ice: pc.iceConnectionState,
+          gathering: pc.iceGatheringState
+        });
+        pc.addEventListener("iceconnectionstatechange", logIce);
+        pc.addEventListener("connectionstatechange", logIce);
+        pc.addEventListener("icecandidateerror", event => console.warn("ROADBOOK ICE candidate error", remoteId, event.errorCode, event.errorText, event.url));
+        logIce();
+      }
+
+      conn.on("error", err => {
+        console.warn("ROADBOOK data-channel error with", remoteId, err);
+        const attempt = p2p.connecting.get(remoteId);
+        if (attempt && attempt.conn === conn) failQueuedConnection(remoteId, getPeerErrorText(err));
         if (p2p.conns.get(remoteId) === conn) p2p.conns.delete(remoteId);
-        markPeerPresence(remoteId, false);
+        const current = p2p.conns.get(remoteId);
+        if (!current || !current.open) markPeerPresence(remoteId, false);
       });
     }
 
     function sendSafe(conn, payload) {
       if (conn && conn.open) {
-        try { conn.send(payload); return true; } catch (e) {}
+        try { conn.send(payload); return true; }
+        catch (e) { console.warn("ROADBOOK send failed", e); }
       }
       return false;
     }
 
+    function sendRequestWithAck(conn, targetShortId, payload, onResult) {
+      const requestId = `rb-${myProfile.id}-${Date.now()}-${++p2p.requestCounter}`;
+      const timer = setTimeout(() => {
+        const pending = p2p.pendingRequests.get(requestId);
+        if (!pending) return;
+        p2p.pendingRequests.delete(requestId);
+        if (pending.onResult) pending.onResult(false, "The P2P data channel opened, but the other device did not acknowledge the request. Check that it is still open, then retry.");
+      }, 12000);
+
+      p2p.pendingRequests.set(requestId, { targetId: targetShortId, conn, onResult, timer });
+      const sent = sendSafe(conn, { ...payload, _rbRequestId: requestId });
+      if (!sent) {
+        clearTimeout(timer);
+        p2p.pendingRequests.delete(requestId);
+        if (onResult) onResult(false, "The P2P data channel closed before the request could be sent.");
+      }
+    }
+
+    function resolveP2PRequest(requestId, remoteId, ok, message, peerName = null, peerStatus = "Online") {
+      const pending = p2p.pendingRequests.get(requestId);
+      if (!pending || pending.targetId !== remoteId) return;
+      clearTimeout(pending.timer);
+      p2p.pendingRequests.delete(requestId);
+      if (ok) markPeerPresence(pending.targetId, true, peerName, peerStatus);
+      if (pending.onResult) pending.onResult(ok, message || "");
+    }
+
     function connectAndSend(targetShortId, payload, onResult) {
-      if (!p2p.peer || !p2p.ready) {
-        if (onResult) onResult(false, "Still connecting to P2P network...");
+      const targetId = String(targetShortId || "").trim();
+      if (!/^\d{5}$/.test(targetId)) {
+        if (onResult) onResult(false, "Enter a valid 5-digit Player ID.");
+        return;
+      }
+      if (targetId === myProfile.id) {
+        if (onResult) onResult(false, "You cannot connect to your own Player ID.");
+        return;
+      }
+      if (!p2p.peer || !p2p.ready || p2p.peer.destroyed || p2p.peer.disconnected) {
+        if (onResult) onResult(false, "Your P2P network is not ready yet. Wait until Profile shows P2P NETWORK ONLINE, then retry.");
         return;
       }
 
-      const existing = p2p.conns.get(targetShortId);
+      const existing = p2p.conns.get(targetId);
       if (existing && existing.open) {
-        sendSafe(existing, payload);
-        if (onResult) onResult(true);
+        sendRequestWithAck(existing, targetId, payload, onResult);
         return;
       }
 
-      let settled = false;
-      const conn = p2p.peer.connect(toFullPeerId(targetShortId), { reliable: true });
+      const currentAttempt = p2p.connecting.get(targetId);
+      if (currentAttempt) {
+        currentAttempt.queue.push({ payload, onResult });
+        return;
+      }
+
+      let conn;
+      try {
+        conn = p2p.peer.connect(toFullPeerId(targetId), {
+          reliable: true,
+          serialization: "json",
+          metadata: { fromId: myProfile.id, fromName: myProfile.name, app: "ROADBOOK" }
+        });
+      } catch (err) {
+        if (onResult) onResult(false, `Could not start the P2P connection: ${err.message || err}`);
+        return;
+      }
+
+      if (!conn) {
+        if (onResult) onResult(false, "PeerJS did not create a data connection. Refresh and retry.");
+        return;
+      }
+
+      const attempt = {
+        conn,
+        queue: [{ payload, onResult }],
+        timer: setTimeout(() => {
+          failQueuedConnection(targetId, "The devices could not finish the WebRTC data channel. If BOTH Profile indicators are green, both devices reached PeerJS signaling; the remaining failure is usually NAT/firewall traversal. Try the same Wi-Fi first. If it still fails, configure TURN relay ICE credentials in Profile on both devices (STUN alone cannot connect every mobile network).");
+        }, 25000)
+      };
+      p2p.connecting.set(targetId, attempt);
       wireDataConnection(conn);
 
-      const timeout = setTimeout(() => {
-        if (!settled) {
-          settled = true;
-          markPeerPresence(targetShortId, false);
-          if (onResult) onResult(false, "Player is offline or ID not found.");
-        }
-      }, 4200);
-
       conn.on("open", () => {
-        if (!settled) {
-          settled = true;
-          clearTimeout(timeout);
-          sendSafe(conn, payload);
-          if (onResult) onResult(true);
-        }
+        const liveAttempt = p2p.connecting.get(targetId);
+        if (!liveAttempt || liveAttempt.conn !== conn) return;
+        clearTimeout(liveAttempt.timer);
+        p2p.connecting.delete(targetId);
+        liveAttempt.queue.forEach(item => sendRequestWithAck(conn, targetId, item.payload, item.onResult));
       });
 
-      conn.on("error", () => {
-        if (!settled) {
-          settled = true;
-          clearTimeout(timeout);
-          markPeerPresence(targetShortId, false);
-          if (onResult) onResult(false, "Could not reach player right now.");
-        }
+      conn.on("error", err => {
+        const liveAttempt = p2p.connecting.get(targetId);
+        if (liveAttempt && liveAttempt.conn === conn) failQueuedConnection(targetId, getPeerErrorText(err));
       });
     }
 
@@ -3140,6 +3630,7 @@
         lastSeen: online ? Date.now() : (prev.lastSeen || 0)
       });
 
+      // Keep saved friend's latest display name synced
       if (name) {
         const f = p2p.friends.find(x => x.id === shortId);
         if (f && f.name !== name) {
@@ -3168,6 +3659,7 @@
             status: getMyActivityStatus()
           });
         } else {
+          // Probe quietly
           connectAndSend(f.id, {
             type: "PING",
             fromId: myProfile.id,
@@ -3203,6 +3695,22 @@
        P2P MESSAGE ROUTER
     ========================================================================= */
     function handleIncomingMessage(remoteId, conn, msg) {
+      if (msg.type === "RB_ACK") {
+        resolveP2PRequest(msg.requestId, remoteId, true, "", msg.fromName || null, msg.status || "Online");
+        return;
+      }
+
+      // Confirm receipt to the sender before dispatching the requested operation.
+      if (msg._rbRequestId) {
+        sendSafe(conn, {
+          type: "RB_ACK",
+          requestId: msg._rbRequestId,
+          fromId: myProfile.id,
+          fromName: myProfile.name,
+          status: getMyActivityStatus()
+        });
+      }
+
       if (msg.fromName) {
         markPeerPresence(remoteId, true, msg.fromName, msg.status || "Online");
       }
@@ -3222,6 +3730,7 @@
           markPeerPresence(remoteId, true, msg.fromName, msg.status || "Online");
           break;
 
+        /* --- FRIEND REQUESTS --- */
         case "FRIEND_REQ": {
           const already = p2p.friends.some(f => f.id === msg.fromId);
           if (already) {
@@ -3260,7 +3769,9 @@
           break;
         }
 
+        /* --- GAME INVITES --- */
         case "GAME_INVITE": {
+          // Remove older invite from same host
           p2p.notifications = p2p.notifications.filter(
             n => !(n.type === "game_invite" && n.hostId === msg.hostId)
           );
@@ -3287,6 +3798,7 @@
           break;
         }
 
+        /* --- HOST RECEIVES FROM GUESTS --- */
         case "JOIN_LOBBY": {
           if (!p2p.isHost || !p2p.room) {
             sendSafe(conn, { type: "JOIN_REJECTED", reason: "Lobby is no longer active." });
@@ -3296,13 +3808,13 @@
             sendSafe(conn, { type: "JOIN_REJECTED", reason: "Match already started!" });
             return;
           }
-          const exists = p2p.room.players.find(p => p.id === msg.fromId);
+          const exists = p2p.room.players.find(p => p.id === remoteId);
           if (!exists && p2p.room.players.length >= MAX_MP_PLAYERS) {
             sendSafe(conn, { type: "JOIN_REJECTED", reason: "Lobby is full (Max 5 players)." });
             return;
           }
           if (!exists) {
-            p2p.room.players.push(createRoomPlayer(msg.fromId, msg.fromName || `Player #${msg.fromId}`, false));
+            p2p.room.players.push(createRoomPlayer(remoteId, msg.fromName || `Player #${remoteId}`, false));
           } else {
             exists.name = msg.fromName || exists.name;
             exists.disconnected = false;
@@ -3315,7 +3827,7 @@
 
         case "UPDATE_NAME": {
           if (p2p.isHost && p2p.room) {
-            const p = p2p.room.players.find(x => x.id === msg.fromId);
+            const p = p2p.room.players.find(x => x.id === remoteId);
             if (p) { p.name = msg.fromName; hostBroadcastRoom(); }
           }
           break;
@@ -3323,7 +3835,7 @@
 
         case "SET_READY": {
           if (p2p.isHost && p2p.room && (p2p.room.state === "lobby" || p2p.room.state === "countdown")) {
-            const p = p2p.room.players.find(x => x.id === msg.fromId);
+            const p = p2p.room.players.find(x => x.id === remoteId);
             if (p) {
               p.ready = !!msg.ready;
               hostEvaluateReadyCountdown();
@@ -3334,17 +3846,18 @@
         }
 
         case "LEAVE_LOBBY": {
-          handlePeerDroppedFromRoom(msg.fromId);
+          handlePeerDroppedFromRoom(remoteId);
           break;
         }
 
         case "PLAYER_PROGRESS": {
           if (p2p.isHost && p2p.room && p2p.room.state === "playing") {
-            hostHandlePlayerProgress(msg.fromId, msg);
+            hostHandlePlayerProgress(remoteId, msg);
           }
           break;
         }
 
+        /* --- GUEST RECEIVES FROM HOST --- */
         case "JOIN_REJECTED": {
           showToast(msg.reason || "Could not join lobby.", "error", 4000);
           break;
@@ -3419,6 +3932,10 @@
     }
 
     function saveProfileName() {
+      if (!identityReady || !myProfile.id) {
+        showToast("Device identity is still initializing. Try again in a moment.", "error", 2500);
+        return;
+      }
       const val = document.getElementById("profile-name-input").value.trim();
       if (!val) {
         showToast("Please enter a display name.", "error", 2500);
@@ -3446,6 +3963,10 @@
     function sendFriendRequestById() {
       const input = document.getElementById("friend-id-input");
       const fb = document.getElementById("add-id-feedback");
+      if (!identityReady || !myProfile.id) {
+        fb.textContent = "Your permanent device ID is still initializing. Please try again in a moment.";
+        return;
+      }
       const targetId = input.value.replace(/\D/g, "").trim();
 
       if (!/^\d{5}$/.test(targetId)) {
@@ -3463,7 +3984,7 @@
 
       const btn = document.getElementById("btn-send-req");
       btn.disabled = true;
-      fb.textContent = `Searching P2P network for #${targetId}...`;
+      fb.textContent = `Requesting a WebRTC connection to #${targetId}... Allow up to 25 seconds. Green status confirms signaling, not that this network permits a direct data channel.`;
 
       connectAndSend(
         targetId,
@@ -3475,7 +3996,7 @@
             fb.innerHTML = `<span style="color:var(--forest);font-weight:700;">Friend request sent to #${targetId}! Waiting for them to accept.</span>`;
             showToast(`Friend request sent to #${targetId}`, "success", 3200);
           } else {
-            fb.innerHTML = `<span style="color:var(--vermilion);font-weight:700;">${esc(errMsg)} Make sure they have ROADBOOK open right now.</span>`;
+            fb.innerHTML = `<span style="color:var(--vermilion);font-weight:700;">${esc(errMsg)}</span>`;
           }
         }
       );
@@ -3515,9 +4036,11 @@
       renderNotifsList();
       closeSocialModal();
 
+      // Leave any existing lobby cleanly before joining
       if (p2p.room) leaveMultiplayerLobby(true);
 
       p2p.isHost = false;
+      p2p.hostConn = null;
       connectAndSend(
         notif.hostId,
         { type: "JOIN_LOBBY", fromId: myProfile.id, fromName: myProfile.name },
@@ -3633,8 +4156,8 @@
         ready: false,
         livesLeft: MAX_TRIES,
         triesUsed: 0,
-        status: "playing",
-        place: null,
+        status: "playing", // "playing" | "won" | "failed"
+        place: null,       // 1, 2, 3, 4...
         roundPoints: 0,
         totalPoints: 0,
         disconnected: false
@@ -3642,9 +4165,10 @@
     }
 
     function createMultiplayerLobby() {
+      // Let the local lobby open immediately; invitations become available as
+      // soon as PeerJS finishes its signaling connection.
       if (!p2p.ready) {
-        showToast("Connecting to P2P network... try again in a second.", "info", 2800);
-        return;
+        showToast("Lobby opened. P2P is still connecting; invite friends when the status turns green.", "info", 3600);
       }
 
       p2p.isHost = true;
@@ -3655,7 +4179,7 @@
         hostName: myProfile.name,
         totalRounds: 1,
         currentRound: 0,
-        state: "lobby",
+        state: "lobby", // "lobby" | "countdown" | "playing" | "round_end"
         countdown: 10,
         players: [createRoomPlayer(myProfile.id, myProfile.name, true)],
         target: null,
@@ -3671,6 +4195,7 @@
     function inviteFriendFromList(friendId) {
       if (!p2p.room) {
         createMultiplayerLobby();
+        if (!p2p.room) return;
       } else if (!p2p.isHost) {
         showToast("Only the lobby host can invite players.", "error", 2800);
         return;
@@ -3722,17 +4247,20 @@
       document.getElementById("lobby-host-label").textContent =
         `Host ID: #${r.hostId} • ${r.players.length} / ${MAX_MP_PLAYERS} Players`;
 
+      // Countdown Banner
       const cdBanner = document.getElementById("lobby-countdown-banner");
       cdBanner.classList.toggle("hidden", r.state !== "countdown");
       if (r.state === "countdown") {
         document.getElementById("lobby-countdown-num").textContent = `${r.countdown}s`;
       }
 
+      // Rounds picker
       document.querySelectorAll("#lobby-rounds-group .seg-btn").forEach(btn => {
         btn.classList.toggle("active", Number(btn.dataset.rounds) === r.totalRounds);
         btn.disabled = !p2p.isHost || r.state !== "lobby";
       });
 
+      // Player Slots (Max 5)
       const slotsEl = document.getElementById("lobby-slots");
       let html = r.players
         .map(p => `
@@ -3754,6 +4282,7 @@
       }
       slotsEl.innerHTML = html;
 
+      // Ready button state
       const me = r.players.find(p => p.id === myProfile.id);
       const readyBtn = document.getElementById("btn-lobby-ready");
       if (me && me.ready) {
@@ -3806,6 +4335,7 @@
       if (!me) return;
       const nextReady = !me.ready;
 
+      // Auto-fullscreen on phones/tablets right inside user tap gesture!
       if (nextReady && (window.matchMedia("(pointer: coarse)").matches || window.innerWidth <= 1024)) {
         enterFullscreen();
       }
@@ -3829,8 +4359,14 @@
         r.state = "countdown";
         r.countdown = 10;
         p2p.preloadedTarget = null;
+        const preloadToken = ++p2p.countdownToken;
 
-        hostPrepareNextCity().then(t => { p2p.preloadedTarget = t; });
+        // Pre-fetch the randomized road-snapped Indian city during the 10s countdown!
+        hostPrepareNextCity().then(t => {
+          if (p2p.room && p2p.room.state === "countdown" && p2p.countdownToken === preloadToken) {
+            p2p.preloadedTarget = t;
+          }
+        });
 
         clearInterval(p2p.countdownTimer);
         p2p.countdownTimer = setInterval(async () => {
@@ -3853,6 +4389,8 @@
 
     function hostCancelCountdown() {
       clearInterval(p2p.countdownTimer);
+      p2p.countdownToken += 1;
+      p2p.preloadedTarget = null;
       if (p2p.room && p2p.room.state === "countdown") {
         p2p.room.state = "lobby";
         p2p.room.countdown = 10;
@@ -3860,6 +4398,7 @@
     }
 
     async function hostPrepareNextCity() {
+      // Pick random India city not recently used in this room
       const allStates = Object.keys(INDIA_DB);
       const usedSet = new Set((p2p.room && p2p.room.usedCities) || []);
       let chosenState = allStates[0];
@@ -3914,6 +4453,7 @@
         r.currentRound += 1;
       }
 
+      // Reset per-round player state
       r.placements = [];
       r.players.forEach(p => {
         p.livesLeft = MAX_TRIES;
@@ -3956,20 +4496,18 @@
 
     function hostHandlePlayerProgress(playerId, msg) {
       const r = p2p.room;
-      if (!r || r.state !== "playing") return;
+      if (!r || r.state !== "playing" || !r.target) return;
       const player = r.players.find(p => p.id === playerId);
-      if (!player || player.status !== "playing") return;
+      if (!player || player.status !== "playing" || player.disconnected) return;
 
-      if (msg.action === "wrong") {
-        player.triesUsed = msg.triesUsed;
-        player.livesLeft = Math.max(0, MAX_TRIES - msg.triesUsed);
-        if (player.livesLeft <= 0) {
-          player.status = "failed";
-          hostBroadcastToast(`${player.name} ran out of lives!`, "error");
-        }
-      } else if (msg.action === "won") {
-        player.triesUsed = msg.triesUsed;
-        player.livesLeft = Math.max(0, MAX_TRIES - msg.triesUsed + 1);
+      // The host owns the answer and placement order. A guess is accepted only once
+      // and only in sequence; a guest cannot claim a win without matching the room target.
+      const seq = Number(msg.guessSeq);
+      if (!Number.isInteger(seq) || seq !== player.triesUsed + 1 || seq > MAX_TRIES) return;
+      const isActuallyCorrect = String(msg.guessId || "") === String(r.target.id || "");
+
+      if (msg.action === "won" && isActuallyCorrect) {
+        player.livesLeft = Math.max(0, MAX_TRIES - player.triesUsed);
         player.status = "won";
         const place = r.placements.length + 1;
         player.place = place;
@@ -3977,8 +4515,21 @@
         player.roundPoints = placeBonus;
         player.totalPoints += placeBonus;
         r.placements.push(player.id);
-
         hostBroadcastToast(`🏆 ${player.name} guessed! (${ordinal(place)} Place)`, "success");
+      } else {
+        // A wrong answer (or a forged win claim) consumes one life.
+        player.triesUsed = seq;
+        player.livesLeft = Math.max(0, MAX_TRIES - player.triesUsed);
+        if (player.livesLeft <= 0) {
+          player.status = "failed";
+          hostBroadcastToast(`${player.name} ran out of lives!`, "error");
+        } else if (msg.action === "won" && !isActuallyCorrect) {
+          sendSafe(p2p.conns.get(playerId), {
+            type: "TOAST_EVENT",
+            text: "The host could not verify that city as the answer. One life was used.",
+            kind: "error"
+          });
+        }
       }
 
       hostCheckMultiplayerRoundEnd();
@@ -3993,12 +4544,16 @@
       const winners = r.players.filter(p => p.status === "won");
       const failed = r.players.filter(p => p.status === "failed" || p.disconnected);
 
-      const lastPlayerAutoLoses = active.length === 1 && failed.length === 0 && winners.length >= 1;
+      // EXACT KNOCKOUT RULE:
+      // 1) In 2-player: 1st player guesses -> 1 active left & 0 failed -> round over, 2nd auto-loses!
+      // 2) In 3-5 player: 2nd-last player guesses -> 1 active left & 0 failed -> round over, last auto-loses!
+      // 3) Or all players either guessed or exhausted all 5 lives (active.length === 0).
+      const lastPlayerAutoLoses = active.length === 1 && winners.length >= 1;
       const allDone = active.length === 0;
 
       if (lastPlayerAutoLoses || allDone) {
         if (lastPlayerAutoLoses) {
-          active[0].status = "failed";
+          active[0].status = "failed"; // Auto-loses!
           active[0].roundPoints = 0;
         }
         r.state = "round_end";
@@ -4042,6 +4597,7 @@
         p.place = null;
         p.roundPoints = 0;
       });
+      // Prune disconnected players
       p2p.room.players = p2p.room.players.filter(p => !p.disconnected);
       hostBroadcastRoom();
     }
@@ -4097,6 +4653,9 @@
           startSyncedMultiplayerRoundUI(room);
         }
         renderMpLiveStatus();
+        updateTriesUI();
+        const me = room.players.find(p => p.id === myProfile.id);
+        if (me) document.getElementById("hud-score").textContent = `${me.totalPoints.toLocaleString()} PTS`;
         syncMyMpSpectateState();
         return;
       }
@@ -4106,6 +4665,7 @@
         if (prevState !== "round_end" || document.getElementById("round-modal").classList.contains("hidden")) {
           showMultiplayerRoundEndModal(room);
         } else {
+          // Keep modal standings fresh if someone disconnects on modal
           renderMultiplayerPodium(room);
         }
       }
@@ -4140,6 +4700,7 @@
       const me = room.players.find(p => p.id === myProfile.id);
       document.getElementById("hud-score").textContent = `${(me ? me.totalPoints : 0).toLocaleString()} PTS`;
 
+      // Configure HUD buttons for Multiplayer (Swap New Street -> Status on mobile; show Status on desktop)
       document.getElementById("btn-mp-status").classList.remove("hidden");
       document.getElementById("btn-reroll-spot").classList.add("hidden");
       const mobSecond = document.getElementById("mob-second-btn");
@@ -4150,6 +4711,7 @@
 
       renderRoundPips(room.totalRounds, room.currentRound);
 
+      // Reset guess panel
       searchInput.value = "";
       searchInput.disabled = false;
       searchInput.placeholder = "Type Indian city (e.g. Jaipur, Kochi)...";
@@ -4259,7 +4821,7 @@
               <div>
                 <strong>${medal} — ${esc(p.name)}${p.id === myProfile.id ? " (You)" : ""}</strong>
                 <div class="mono" style="font-size:11px; color:var(--ink-soft);">
-                  ${p.status === "won" ? `Guessed in ${p.triesUsed}/${MAX_TRIES} tries` : p.disconnected ? "Disconnected" : `Used ${p.triesUsed}/${MAX_TRIES} lives — Lost`}
+                  ${p.status === "won" ? `Guessed in ${p.triesUsed + 1}/${MAX_TRIES} tries` : p.disconnected ? "Disconnected" : `Used ${p.triesUsed}/${MAX_TRIES} lives — Lost`}
                 </div>
               </div>
               <div class="mono" style="font-weight:700; text-align:right;">
@@ -4286,7 +4848,6 @@
         const stats = loadStats();
         stats.mpWins = (stats.mpWins || 0) + 1;
         saveStats(stats);
-        refreshLandingStats();
       }
 
       const verdictEl = document.getElementById("rm-verdict");
@@ -4368,9 +4929,11 @@
         for (const item of cities) {
           const [centerLat, centerLng] = item.s[0];
           const aliasStr = item.a ? ` ${item.a}` : "";
+          const aliases = item.a ? Array.from(new Set([item.a, ...item.a.split(/\s+/)])) : [];
           list.push({
             id: `${item.c}|${region}`,
             city: item.c,
+            aliases,
             region,
             display: `${item.c}, ${region}`,
             searchKey: `${item.c} ${region}${aliasStr}`.toLowerCase(),
@@ -4424,6 +4987,12 @@
         usedAnchorIdxs: new Set()
       };
     }
+
+    const searchInput = document.getElementById("city-search");
+    const acList = document.getElementById("autocomplete-list");
+    const clearBtn = document.getElementById("btn-clear-search");
+    const submitBtn = document.getElementById("btn-submit-guess");
+    const hintMsg = document.getElementById("input-hint-msg");
 
     function getAlreadyGuessedIds() {
       return new Set(gameState.currentGuesses.map(g => g.id));
@@ -4500,7 +5069,9 @@
       activeAcIndex = -1;
       acList._shown = shown;
 
-      const exact = shown.find(item => !guessedIds.has(item.id) && item.city.toLowerCase() === q);
+      const exact = shown.find(item => !guessedIds.has(item.id) && (
+        item.city.toLowerCase() === q || (item.aliases || []).some(alias => alias.toLowerCase() === q)
+      ));
       if (exact) {
         gameState.selectedCandidate = exact;
         submitBtn.disabled = false;
@@ -4525,430 +5096,6 @@
       submitBtn.focus();
     }
 
-    /* =========================================================================
-       HUD, TRIES, GUESS HISTORY & MOBILE SHEET CONTROLS
-    ========================================================================= */
-    function renderRoundPips(total, current) {
-      const container = document.getElementById("round-pips");
-      let html = "";
-      for (let i = 1; i <= total; i++) {
-        let cls = "";
-        if (!gameState.isMultiplayer && gameState.roundsData[i - 1]) {
-          cls = gameState.roundsData[i - 1].won ? "done" : "failed";
-        } else if (i < current) {
-          cls = "done";
-        } else if (i === current) {
-          cls = "active";
-        }
-        html += `<div class="round-pip ${cls}"></div>`;
-      }
-      container.innerHTML = html;
-    }
-
-    function updateTriesUI() {
-      const used = gameState.currentGuesses.length;
-      const left = Math.max(0, MAX_TRIES - used);
-      document.getElementById("fab-tries").textContent = left;
-      document.getElementById("panel-tries-badge").textContent = `${left} / ${MAX_TRIES} LIVES`;
-      const possiblePts = TRY_POINTS[Math.min(used, MAX_TRIES - 1)] || 0;
-      document.getElementById("pts-possible").textContent = `${possiblePts.toLocaleString()} pts`;
-
-      const slots = document.querySelectorAll("#tries-track .try-slot");
-      slots.forEach((slot, idx) => {
-        slot.classList.remove("current", "wrong");
-        if (idx < used) slot.classList.add("wrong");
-        else if (idx === used && left > 0) slot.classList.add("current");
-      });
-    }
-
-    function renderGuessHistory() {
-      const box = document.getElementById("guess-history");
-      if (!gameState.currentGuesses.length) {
-        box.innerHTML = `
-          <div class="guess-empty-tip">
-            Roam the street for clues, then type a city above. Wrong guesses reveal <strong>distance</strong> &amp; <strong>compass direction</strong> to the actual city.
-          </div>
-        `;
-        return;
-      }
-
-      const sameLabel = gameState.mode === "india" ? "SAME STATE" : "SAME COUNTRY";
-      box.innerHTML = [...gameState.currentGuesses]
-        .reverse()
-        .map(g => `
-          <div class="guess-row">
-            <div class="guess-row-left">
-              <div class="guess-row-city">${esc(g.city)}</div>
-              <div class="guess-row-sub">${esc(g.region)}</div>
-            </div>
-            <div class="guess-row-right">
-              ${g.sameRegion ? `<span class="clue-pill same-region">${sameLabel}</span>` : ""}
-              <span class="clue-pill ${g.distKm < 150 ? "hot" : ""}">${formatDistance(g.distKm)}</span>
-              <span class="clue-pill" title="Direction to target">${g.dir.arrow} ${g.dir.label}</span>
-            </div>
-          </div>
-        `)
-        .join("");
-    }
-
-    function openMobileSheet() {
-      guessPanel.classList.add("mobile-open");
-      mobileFab.classList.add("sheet-is-open");
-      setTimeout(() => { try { searchInput.focus(); } catch (e) {} }, 220);
-    }
-
-    function closeMobileSheet() {
-      guessPanel.classList.remove("mobile-open");
-      mobileFab.classList.remove("sheet-is-open");
-      acList.classList.add("hidden");
-    }
-
-    /* =========================================================================
-       CORE GAMEPLAY: SOLO LAUNCH & SUBMIT GUESS (SOLO + MULTIPLAYER)
-    ========================================================================= */
-    function returnToMenu() {
-      document.getElementById("game-screen").classList.add("hidden");
-      document.getElementById("lobby-screen").classList.add("hidden");
-      document.getElementById("round-modal").classList.add("hidden");
-      document.getElementById("summary-screen").classList.add("hidden");
-      document.getElementById("mp-spectate-banner").classList.add("hidden");
-      toggleMpStatusPopover(false);
-      document.getElementById("landing-screen").classList.remove("hidden");
-      document.getElementById("streetview-frame").src = "about:blank";
-      refreshLandingStats();
-    }
-
-    function startSoloGame(mode) {
-      if (window.matchMedia("(pointer: coarse)").matches || window.innerWidth <= 1024) {
-        enterFullscreen();
-      }
-
-      gameState.isMultiplayer = false;
-      gameState.mode = mode;
-      gameState.totalRounds = 5;
-      gameState.round = 0;
-      gameState.totalScore = 0;
-      gameState.roundsData = [];
-      gameState.usedRegions = new Set();
-      gameState.recentCities = [];
-      gameState.flatSearchIndex = buildSearchIndex(mode);
-
-      document.getElementById("landing-screen").classList.add("hidden");
-      document.getElementById("lobby-screen").classList.add("hidden");
-      document.getElementById("summary-screen").classList.add("hidden");
-      document.getElementById("round-modal").classList.add("hidden");
-      document.getElementById("mp-spectate-banner").classList.add("hidden");
-
-      const gs = document.getElementById("game-screen");
-      gs.classList.remove("hidden", "world-theme", "mp-theme");
-      if (mode === "world") gs.classList.add("world-theme");
-
-      document.getElementById("hud-mode-label").textContent = mode === "india" ? "INDIA" : "WORLD";
-      document.getElementById("hud-score").textContent = "0 PTS";
-
-      document.getElementById("btn-mp-status").classList.add("hidden");
-      document.getElementById("btn-reroll-spot").classList.remove("hidden");
-      const mobSecond = document.getElementById("mob-second-btn");
-      mobSecond.textContent = "↻ New Street";
-      mobSecond.classList.remove("mp-hl");
-      document.getElementById("mob-quit-btn").textContent = "✕ Menu";
-      document.getElementById("btn-quit").textContent = "✕ Menu";
-
-      startNextSoloRound();
-    }
-
-    async function startNextSoloRound() {
-      gameState.round += 1;
-      gameState.currentGuesses = [];
-      gameState.selectedCandidate = null;
-
-      document.getElementById("round-modal").classList.add("hidden");
-      document.getElementById("hud-round-label").textContent = `ROUND ${gameState.round} / ${gameState.totalRounds}`;
-      renderRoundPips(gameState.totalRounds, gameState.round);
-
-      searchInput.value = "";
-      searchInput.disabled = false;
-      searchInput.placeholder = gameState.mode === "india" ? "Type Indian city (e.g. Jaipur)..." : "Type global city (e.g. Tokyo)...";
-      clearBtn.classList.add("hidden");
-      acList.classList.add("hidden");
-      submitBtn.disabled = true;
-      hintMsg.textContent = "Pick a suggested city from the game database";
-      guessPanel.classList.remove("collapsed", "mobile-open", "hidden");
-      mobileFab.classList.remove("sheet-is-open", "hidden");
-      collapseBtn.textContent = "–";
-
-      updateTriesUI();
-      renderGuessHistory();
-
-      const target = pickRandomCitySolo(gameState.mode);
-      gameState.currentTarget = target;
-      const myToken = ++gameState.loadToken;
-
-      showLoader("SNAPPING TO RANDOM CITY ROAD...");
-      const drop = await getRandomRoadDropForCity(target);
-      if (myToken !== gameState.loadToken) return;
-
-      target.lat = drop.lat;
-      target.lng = drop.lng;
-      target.heading = drop.heading;
-      target.roadName = drop.roadName || "";
-      loadStreetView(drop.lat, drop.lng, drop.heading);
-    }
-
-    async function rerollCurrentStreet() {
-      if (gameState.isMultiplayer || !gameState.currentTarget) return;
-      const target = gameState.currentTarget;
-      const myToken = ++gameState.loadToken;
-      showLoader("FINDING ANOTHER STREET IN THIS CITY...");
-      const drop = await getRandomRoadDropForCity(target);
-      if (myToken !== gameState.loadToken) return;
-      target.lat = drop.lat;
-      target.lng = drop.lng;
-      target.heading = drop.heading;
-      target.roadName = drop.roadName || "";
-      loadStreetView(drop.lat, drop.lng, drop.heading);
-    }
-
-    function submitCityGuess() {
-      const candidate = gameState.selectedCandidate;
-      const target = gameState.currentTarget;
-      if (!candidate || !target) return;
-      if (gameState.isMultiplayer && gameState.mpMyFinished) return;
-
-      const guessedIds = getAlreadyGuessedIds();
-      if (guessedIds.has(candidate.id)) return;
-
-      const isCorrect = candidate.id === target.id;
-      const triesUsed = gameState.currentGuesses.length + 1;
-
-      if (isCorrect) {
-        if (gameState.isMultiplayer) {
-          gameState.mpMyFinished = true;
-          submitBtn.disabled = true;
-          searchInput.disabled = true;
-          acList.classList.add("hidden");
-          if (p2p.isHost) {
-            hostHandlePlayerProgress(myProfile.id, { action: "won", triesUsed });
-          } else if (p2p.hostConn) {
-            sendSafe(p2p.hostConn, { type: "PLAYER_PROGRESS", fromId: myProfile.id, action: "won", triesUsed });
-          }
-          return;
-        }
-
-        const pts = TRY_POINTS[triesUsed - 1] || 1000;
-        gameState.totalScore += pts;
-        document.getElementById("hud-score").textContent = `${gameState.totalScore.toLocaleString()} PTS`;
-
-        const closestMissKm = gameState.currentGuesses.length
-          ? Math.min(...gameState.currentGuesses.map(g => g.distKm))
-          : 0;
-
-        gameState.roundsData.push({
-          round: gameState.round,
-          target: { ...target },
-          guesses: [...gameState.currentGuesses],
-          won: true,
-          triesUsed,
-          points: pts,
-          closestMissKm
-        });
-
-        renderRoundPips(gameState.totalRounds, gameState.round);
-        showSoloRoundModal(gameState.roundsData[gameState.roundsData.length - 1]);
-        return;
-      }
-
-      // Wrong guess
-      const distKm = haversineKm(candidate.centerLat, candidate.centerLng, target.lat, target.lng);
-      const dir = compassDirection(candidate.centerLat, candidate.centerLng, target.lat, target.lng);
-      const sameRegion = candidate.region === target.region;
-
-      gameState.currentGuesses.push({
-        id: candidate.id,
-        city: candidate.city,
-        region: candidate.region,
-        lat: candidate.centerLat,
-        lng: candidate.centerLng,
-        distKm,
-        dir,
-        sameRegion
-      });
-
-      searchInput.value = "";
-      gameState.selectedCandidate = null;
-      submitBtn.disabled = true;
-      clearBtn.classList.add("hidden");
-      acList.classList.add("hidden");
-      updateTriesUI();
-      renderGuessHistory();
-
-      if (gameState.isMultiplayer) {
-        if (p2p.isHost) {
-          hostHandlePlayerProgress(myProfile.id, { action: "wrong", triesUsed });
-        } else if (p2p.hostConn) {
-          sendSafe(p2p.hostConn, { type: "PLAYER_PROGRESS", fromId: myProfile.id, action: "wrong", triesUsed });
-        }
-        return;
-      }
-
-      if (triesUsed >= MAX_TRIES) {
-        const closestMissKm = Math.min(...gameState.currentGuesses.map(g => g.distKm));
-        gameState.roundsData.push({
-          round: gameState.round,
-          target: { ...target },
-          guesses: [...gameState.currentGuesses],
-          won: false,
-          triesUsed,
-          points: 0,
-          closestMissKm
-        });
-        renderRoundPips(gameState.totalRounds, gameState.round);
-        showSoloRoundModal(gameState.roundsData[gameState.roundsData.length - 1]);
-      } else {
-        hintMsg.innerHTML = `<span class="err">Not ${esc(candidate.city)}! ${MAX_TRIES - triesUsed} lives left.</span>`;
-      }
-    }
-
-    function showSoloRoundModal(data) {
-      closeMobileSheet();
-      document.getElementById("rm-mp-podium").classList.add("hidden");
-      document.getElementById("rm-solo-metrics").classList.remove("hidden");
-      document.getElementById("btn-rm-leave-mp").classList.add("hidden");
-      document.getElementById("round-modal").classList.remove("hidden");
-
-      const verdictEl = document.getElementById("rm-verdict");
-      verdictEl.className = `ticket-verdict ${data.won ? "won" : "lost"}`;
-      verdictEl.textContent = data.won
-        ? `SPOT ON • TRY ${data.triesUsed} OF ${MAX_TRIES}`
-        : `OUT OF LIVES • ${MAX_TRIES} / ${MAX_TRIES}`;
-
-      document.getElementById("rm-actual-city").textContent = `${data.target.city}, ${data.target.region}`;
-      const roadStr = data.target.roadName ? `${data.target.roadName} • ` : "";
-      document.getElementById("rm-actual-coords").textContent =
-        `${roadStr}${data.target.lat.toFixed(4)}°, ${data.target.lng.toFixed(4)}°`;
-
-      const ptsEl = document.getElementById("rm-points");
-      ptsEl.textContent = `+${data.points.toLocaleString()}`;
-      ptsEl.classList.toggle("zero", data.points === 0);
-      document.getElementById("rm-points-sub").textContent = "OUT OF 5,000";
-
-      document.getElementById("rm-tries-used").textContent = `${data.triesUsed} / ${MAX_TRIES}`;
-      document.getElementById("rm-closest-miss").textContent =
-        data.won && data.triesUsed === 1 ? "Exact!" : formatDistance(data.closestMissKm);
-      document.getElementById("rm-total-score").textContent = `${gameState.totalScore.toLocaleString()} pts`;
-
-      const nextBtn = document.getElementById("btn-next-round");
-      nextBtn.disabled = false;
-      nextBtn.textContent =
-        gameState.round >= gameState.totalRounds ? "View Final Atlas →" : `Next City (${gameState.round + 1}/${gameState.totalRounds}) →`;
-
-      renderResultRevealMap(data.target, data.guesses);
-    }
-
-    function showFinalSummary() {
-      document.getElementById("round-modal").classList.add("hidden");
-      document.getElementById("game-screen").classList.add("hidden");
-      document.getElementById("summary-screen").classList.remove("hidden");
-
-      const stats = loadStats();
-      const key = gameState.mode === "india" ? "indiaBest" : "worldBest";
-      const isNewPb = gameState.totalScore > (stats[key] || 0);
-      if (isNewPb) stats[key] = gameState.totalScore;
-      stats.gamesPlayed = (stats.gamesPlayed || 0) + 1;
-      saveStats(stats);
-
-      document.getElementById("sum-rank-badge").textContent = getRankBadge(gameState.totalScore, gameState.mode);
-      document.getElementById("sum-new-record").classList.toggle("hidden", !isNewPb);
-      document.getElementById("sum-total-score").innerHTML = `${gameState.totalScore.toLocaleString()} <span>/ 25,000</span>`;
-      document.getElementById("sum-subtitle").textContent =
-        `${gameState.mode === "india" ? "INDIA" : "WORLD"} MODE • ${gameState.totalRounds} CITIES COMPLETED`;
-
-      const tbody = document.getElementById("sum-table-body");
-      tbody.innerHTML = gameState.roundsData
-        .map(r => `
-          <tr>
-            <td class="mono">${r.round}</td>
-            <td>
-              <strong>${esc(r.target.city)}</strong>
-              <div class="mono" style="font-size:11px; color:var(--ink-soft);">${esc(r.target.region)}</div>
-            </td>
-            <td class="mono" style="font-size:11.5px; color:${r.won ? "var(--forest)" : "var(--vermilion)"}; font-weight:700;">
-              ${r.won ? `✓ Try ${r.triesUsed}/${MAX_TRIES}` : `✕ ${formatDistance(r.closestMissKm)}`}
-            </td>
-            <td class="mono" style="text-align:right; font-weight:700;">+${r.points.toLocaleString()}</td>
-          </tr>
-        `)
-        .join("");
-
-      renderSummaryAtlasMap();
-    }
-
-    /* =========================================================================
-       LEAFLET REVEAL & SUMMARY MAPS
-    ========================================================================= */
-    function renderResultRevealMap(target, guesses) {
-      setTimeout(() => {
-        if (resultMap) { resultMap.remove(); resultMap = null; }
-        const mapEl = document.getElementById("result-map");
-        if (!mapEl || typeof L === "undefined") return;
-
-        resultMap = L.map(mapEl, { zoomControl: true, attributionControl: false });
-        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18 }).addTo(resultMap);
-
-        const actualIcon = L.divIcon({ className: "", html: `<div class="atlas-pin pin-actual"></div>`, iconSize: [16, 16], iconAnchor: [8, 8] });
-        const guessIcon = L.divIcon({ className: "", html: `<div class="atlas-pin pin-guess"></div>`, iconSize: [14, 14], iconAnchor: [7, 7] });
-
-        const bounds = [[target.lat, target.lng]];
-        L.marker([target.lat, target.lng], { icon: actualIcon })
-          .addTo(resultMap)
-          .bindPopup(`<strong>${esc(target.city)}</strong><br>${esc(target.region)}`);
-
-        (guesses || []).forEach(g => {
-          bounds.push([g.lat, g.lng]);
-          L.marker([g.lat, g.lng], { icon: guessIcon })
-            .addTo(resultMap)
-            .bindPopup(`${esc(g.city)} (${formatDistance(g.distKm)})`);
-          L.polyline([[g.lat, g.lng], [target.lat, target.lng]], {
-            color: "#c94422", weight: 2, dashArray: "5, 6", opacity: 0.75
-          }).addTo(resultMap);
-        });
-
-        if (bounds.length > 1) {
-          resultMap.fitBounds(bounds, { padding: [30, 30], maxZoom: 11 });
-        } else {
-          resultMap.setView([target.lat, target.lng], 11);
-        }
-        resultMap.invalidateSize();
-      }, 90);
-    }
-
-    function renderSummaryAtlasMap() {
-      setTimeout(() => {
-        if (summaryMap) { summaryMap.remove(); summaryMap = null; }
-        const mapEl = document.getElementById("summary-map");
-        if (!mapEl || typeof L === "undefined") return;
-
-        summaryMap = L.map(mapEl, { zoomControl: true, attributionControl: false });
-        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18 }).addTo(summaryMap);
-
-        const bounds = [];
-        gameState.roundsData.forEach(r => {
-          const pinCls = r.won ? "pin-actual" : "pin-guess";
-          const icon = L.divIcon({ className: "", html: `<div class="atlas-pin ${pinCls}"></div>`, iconSize: [16, 16], iconAnchor: [8, 8] });
-          L.marker([r.target.lat, r.target.lng], { icon })
-            .addTo(summaryMap)
-            .bindPopup(`<strong>#${r.round} ${esc(r.target.city)}</strong><br>+${r.points.toLocaleString()} pts`);
-          bounds.push([r.target.lat, r.target.lng]);
-        });
-
-        if (bounds.length) summaryMap.fitBounds(bounds, { padding: [28, 28], maxZoom: 6 });
-        summaryMap.invalidateSize();
-      }, 100);
-    }
-
-    /* =========================================================================
-       EVENT LISTENERS
-    ========================================================================= */
     searchInput.addEventListener("input", e => renderSuggestions(e.target.value));
     searchInput.addEventListener("focus", () => {
       if (!gameState.selectedCandidate) renderSuggestions(searchInput.value, true);
@@ -4991,82 +5138,629 @@
     });
 
     document.addEventListener("click", e => {
-      if (!e.target.closest(".search-box")) {
+      const target = e.target instanceof Element ? e.target : e.target && e.target.parentElement;
+      if (!target) return;
+      if (!target.closest("#guess-panel") && !target.closest("#mobile-guess-fab")) {
         acList.classList.add("hidden");
       }
-      if (
-        !e.target.closest("#mp-status-popover") &&
-        !e.target.closest("#btn-mp-status") &&
-        !e.target.closest("#mob-second-btn") &&
-        !e.target.closest("#mp-spectate-banner")
-      ) {
-        toggleMpStatusPopover(false);
+    });
+
+    /* =========================================================================
+       GAMEPLAY UI, SOLO ROUND FLOW & RESULT REVEALS
+    ========================================================================= */
+    const guessPanel = document.getElementById("guess-panel");
+    const mobileFab = document.getElementById("mobile-guess-fab");
+    const collapseBtn = document.getElementById("btn-collapse-panel");
+    const panelHeader = document.getElementById("panel-header-toggle");
+
+    function isMobileGameLayout() {
+      if (!window.matchMedia) return window.innerWidth <= 680 || (window.innerHeight <= 500 && window.innerWidth > window.innerHeight);
+      return window.matchMedia("(max-width: 680px)").matches ||
+        window.matchMedia("(max-height: 500px) and (orientation: landscape)").matches;
+    }
+
+    function isPhoneOrTablet() {
+      return (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) || window.innerWidth <= 1024;
+    }
+
+    function openMobileSheet() {
+      if (gameState.mpMyFinished) return;
+      guessPanel.classList.remove("hidden");
+      guessPanel.classList.add("mobile-open");
+      mobileFab.classList.add("sheet-is-open");
+    }
+
+    function closeMobileSheet() {
+      guessPanel.classList.remove("mobile-open");
+      mobileFab.classList.remove("sheet-is-open");
+    }
+
+    function toggleGuessPanel() {
+      if (isMobileGameLayout()) {
+        if (guessPanel.classList.contains("mobile-open")) closeMobileSheet();
+        else openMobileSheet();
+      } else {
+        const collapsed = guessPanel.classList.toggle("collapsed");
+        collapseBtn.textContent = collapsed ? "+" : "–";
       }
-    });
+    }
 
-    submitBtn.addEventListener("click", submitCityGuess);
+    function renderRoundPips(total, current) {
+      const wrap = document.getElementById("round-pips");
+      if (!wrap) return;
+      const count = Math.max(1, Math.min(10, Number(total) || 1));
+      wrap.innerHTML = Array.from({ length: count }, (_, idx) => {
+        const n = idx + 1;
+        let cls = "round-pip";
+        if (n < current) cls += " done";
+        else if (n === current) cls += " active";
+        return `<div class="${cls}" aria-label="Round ${n}"></div>`;
+      }).join("");
+    }
 
-    document.getElementById("btn-reset-view").addEventListener("click", () => {
-      if (gameState.currentTarget) loadStreetView(gameState.currentTarget.lat, gameState.currentTarget.lng, gameState.currentTarget.heading);
-    });
-    document.getElementById("mob-reset-btn").addEventListener("click", () => {
-      if (gameState.currentTarget) loadStreetView(gameState.currentTarget.lat, gameState.currentTarget.lng, gameState.currentTarget.heading);
-    });
+    function updateTriesUI() {
+      const used = Math.min(MAX_TRIES, gameState.currentGuesses.length);
+      const left = Math.max(0, MAX_TRIES - used);
+      const badge = document.getElementById("panel-tries-badge");
+      const fabCount = document.getElementById("fab-tries");
+      if (badge) badge.textContent = `${left} / ${MAX_TRIES} LIVES`;
+      if (fabCount) fabCount.textContent = String(left);
 
+      const track = document.getElementById("tries-track");
+      if (track) {
+        track.innerHTML = Array.from({ length: MAX_TRIES }, (_, idx) => {
+          const n = idx + 1;
+          let cls = "try-slot";
+          if (n <= used) cls += " wrong";
+          else if (n === used + 1 && left > 0) cls += " current";
+          return `<div class="${cls}">${n}</div>`;
+        }).join("");
+      }
+
+      const points = TRY_POINTS[used] || 0;
+      const possible = document.getElementById("pts-possible");
+      if (possible) possible.textContent = `${points.toLocaleString()} pts`;
+      if (submitBtn) submitBtn.disabled = !gameState.selectedCandidate || used >= MAX_TRIES || gameState.mpMyFinished;
+      if (searchInput) searchInput.disabled = used >= MAX_TRIES || gameState.mpMyFinished;
+    }
+
+    function renderGuessHistory() {
+      const box = document.getElementById("guess-history");
+      if (!box) return;
+      if (!gameState.currentGuesses.length) {
+        box.innerHTML = `<div class="guess-empty-tip">Roam the street for clues, then type a city above. Wrong guesses reveal <strong>distance</strong> and <strong>compass direction</strong> to the actual city.</div>`;
+        return;
+      }
+
+      box.innerHTML = gameState.currentGuesses.map((g, idx) => {
+        const regionBadge = g.sameRegion
+          ? `<span class="clue-pill same-region">${gameState.mode === "india" ? "SAME STATE" : "SAME COUNTRY"}</span>`
+          : "";
+        return `
+          <div class="guess-row">
+            <div class="guess-row-left">
+              <span class="guess-row-city">${idx + 1}. ${esc(g.city)}</span>
+              <span class="guess-row-sub">${esc(g.region)}</span>
+            </div>
+            <div class="guess-row-right">
+              ${regionBadge}
+              <span class="clue-pill">${esc(g.direction.arrow)} ${esc(g.direction.label)}</span>
+              <span class="clue-pill hot">${esc(formatDistance(g.distanceKm))}</span>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function clearGuessInput() {
+      searchInput.value = "";
+      gameState.selectedCandidate = null;
+      acList.classList.add("hidden");
+      acList.innerHTML = "";
+      clearBtn.classList.add("hidden");
+      hintMsg.textContent = gameState.isMultiplayer
+        ? "First to guess wins! Pick a city from the list"
+        : "Pick a suggested city from the game database";
+      updateTriesUI();
+    }
+
+    function setGameScreenForMode(mode, multiplayer = false) {
+      const screen = document.getElementById("game-screen");
+      screen.classList.remove("hidden", "world-theme", "mp-theme");
+      if (multiplayer) screen.classList.add("mp-theme");
+      else if (mode === "world") screen.classList.add("world-theme");
+
+      document.getElementById("hud-mode-label").textContent = multiplayer ? "INDIA P2P" : mode === "india" ? "INDIA" : "WORLD";
+      document.getElementById("btn-mp-status").classList.toggle("hidden", !multiplayer);
+      document.getElementById("btn-reroll-spot").classList.toggle("hidden", multiplayer);
+      document.getElementById("mob-second-btn").textContent = multiplayer ? "👥 Status" : "↻ New Street";
+      document.getElementById("mob-second-btn").classList.toggle("mp-hl", multiplayer);
+      document.getElementById("mob-quit-btn").textContent = multiplayer ? "✕ Leave" : "✕ Menu";
+      document.getElementById("btn-quit").textContent = multiplayer ? "✕ Leave" : "✕ Menu";
+    }
+
+    function resetGuessPanelForRound() {
+      gameState.currentGuesses = [];
+      gameState.selectedCandidate = null;
+      gameState.mpMyFinished = false;
+      searchInput.disabled = false;
+      searchInput.value = "";
+      searchInput.placeholder = gameState.mode === "india"
+        ? "Type Indian city (e.g. Jaipur, Kochi)..."
+        : "Type world city (e.g. Rome, Toronto)...";
+      clearBtn.classList.add("hidden");
+      acList.classList.add("hidden");
+      acList.innerHTML = "";
+      submitBtn.disabled = true;
+      hintMsg.textContent = gameState.isMultiplayer
+        ? "First to guess wins! Pick a city from the list"
+        : "Pick a suggested city from the game database";
+      guessPanel.classList.remove("collapsed", "hidden");
+      collapseBtn.textContent = "–";
+      mobileFab.classList.remove("hidden");
+      closeMobileSheet();
+      updateTriesUI();
+      renderGuessHistory();
+    }
+
+    async function startSoloGame(mode) {
+      if (mode !== "india" && mode !== "world") return;
+      if (isPhoneOrTablet()) enterFullscreen();
+
+      gameState.isMultiplayer = false;
+      gameState.mode = mode;
+      gameState.totalRounds = 5;
+      gameState.round = 0;
+      gameState.totalScore = 0;
+      gameState.roundsData = [];
+      gameState.currentTarget = null;
+      gameState.currentGuesses = [];
+      gameState.selectedCandidate = null;
+      gameState.usedRegions = new Set();
+      gameState.recentCities = [];
+      gameState.flatSearchIndex = buildSearchIndex(mode);
+      gameState.mpMyFinished = false;
+
+      document.getElementById("landing-screen").classList.add("hidden");
+      document.getElementById("lobby-screen").classList.add("hidden");
+      document.getElementById("round-modal").classList.add("hidden");
+      document.getElementById("summary-screen").classList.add("hidden");
+      document.getElementById("rm-mp-podium").classList.add("hidden");
+      document.getElementById("rm-solo-metrics").classList.remove("hidden");
+      document.getElementById("btn-rm-leave-mp").classList.add("hidden");
+      setGameScreenForMode(mode, false);
+      await startSoloRound();
+    }
+
+    async function startSoloRound() {
+      if (gameState.round >= gameState.totalRounds) {
+        showSoloSummary();
+        return;
+      }
+      gameState.round += 1;
+      gameState.currentTarget = pickRandomCitySolo(gameState.mode);
+      resetGuessPanelForRound();
+      document.getElementById("game-screen").classList.remove("hidden");
+      document.getElementById("round-modal").classList.add("hidden");
+      document.getElementById("summary-screen").classList.add("hidden");
+      document.getElementById("hud-round-label").textContent = `ROUND ${gameState.round} / ${gameState.totalRounds}`;
+      document.getElementById("hud-score").textContent = `${gameState.totalScore.toLocaleString()} PTS`;
+      document.getElementById("rm-mp-podium").classList.add("hidden");
+      document.getElementById("rm-solo-metrics").classList.remove("hidden");
+      document.getElementById("btn-rm-leave-mp").classList.add("hidden");
+      document.getElementById("btn-next-round").disabled = false;
+      document.getElementById("btn-next-round").textContent = gameState.round === gameState.totalRounds ? "View Final Atlas →" : "Next City →";
+      renderRoundPips(gameState.totalRounds, gameState.round);
+
+      showLoader("FINDING A RANDOM ROAD INSIDE THE CITY...");
+      try {
+        const drop = await getRandomRoadDropForCity(gameState.currentTarget);
+        Object.assign(gameState.currentTarget, drop);
+      } catch (err) {
+        const fallback = pickFallbackAnchorPoint(gameState.currentTarget.anchors, gameState.currentTarget.usedAnchorIdxs);
+        Object.assign(gameState.currentTarget, fallback);
+      }
+      loadStreetView(gameState.currentTarget.lat, gameState.currentTarget.lng, gameState.currentTarget.heading);
+      updateTriesUI();
+    }
+
+    function getGuessClue(candidate, target) {
+      const distanceKm = haversineKm(candidate.centerLat, candidate.centerLng, target.centerLat, target.centerLng);
+      return {
+        distanceKm,
+        direction: compassDirection(candidate.centerLat, candidate.centerLng, target.centerLat, target.centerLng),
+        sameRegion: candidate.region === target.region
+      };
+    }
+
+    function notifyProgressToHost(action, wrongTriesBeforeGuess, guessId) {
+      const payload = {
+        type: "PLAYER_PROGRESS",
+        action,
+        fromId: myProfile.id,
+        guessSeq: Number(wrongTriesBeforeGuess) + 1,
+        guessId: String(guessId || "")
+      };
+      if (p2p.isHost) {
+        hostHandlePlayerProgress(myProfile.id, payload);
+        return true;
+      }
+      if (p2p.hostConn && p2p.hostConn.open && p2p.room) {
+        sendRequestWithAck(p2p.hostConn, p2p.room.hostId, payload, (ok, err) => {
+          if (!ok) {
+            showToast(err || "The host did not acknowledge your move. Returning to the menu to avoid a desynchronized round.", "error", 7000);
+            cleanupMultiplayerLocal(true);
+          }
+        });
+        return true;
+      }
+      showToast("Connection to the host was lost. Your move could not sync; leaving this match.", "error", 5500);
+      cleanupMultiplayerLocal(true);
+      return false;
+    }
+
+    function submitCityGuess() {
+      if (!gameState.currentTarget || gameState.mpMyFinished) return;
+      const usedBefore = gameState.currentGuesses.length;
+      if (usedBefore >= MAX_TRIES) return;
+
+      let candidate = gameState.selectedCandidate;
+      if (!candidate) {
+        const q = searchInput.value.trim().toLowerCase();
+        candidate = gameState.flatSearchIndex.find(item =>
+          item.city.toLowerCase() === q || item.display.toLowerCase() === q ||
+          (item.aliases || []).some(alias => alias.toLowerCase() === q)
+        ) || null;
+      }
+      if (!candidate) {
+        hintMsg.innerHTML = `<span class="err">Select a city from the game suggestions first.</span>`;
+        submitBtn.disabled = true;
+        return;
+      }
+      if (gameState.currentGuesses.some(g => g.id === candidate.id)) {
+        hintMsg.innerHTML = `<span class="err">You have already tried that city.</span>`;
+        return;
+      }
+
+      const target = gameState.currentTarget;
+      const isCorrect = candidate.id === target.id;
+      gameState.selectedCandidate = null;
+      acList.classList.add("hidden");
+
+      if (isCorrect) {
+        const triesBeforeWin = usedBefore;
+        const triesUsedForScore = Math.min(MAX_TRIES, triesBeforeWin + 1);
+        if (gameState.isMultiplayer) {
+          searchInput.disabled = true;
+          submitBtn.disabled = true;
+          gameState.mpMyFinished = true;
+          closeMobileSheet();
+          guessPanel.classList.add("hidden");
+          mobileFab.classList.add("hidden");
+          document.getElementById("mp-spectate-banner").classList.remove("hidden");
+          document.getElementById("mp-spectate-text").textContent = "🏆 Correct city! Waiting for the round to finish...";
+          notifyProgressToHost("won", triesBeforeWin, candidate.id);
+          return;
+        }
+
+        const points = TRY_POINTS[triesBeforeWin] || 0;
+        const roundRecord = {
+          target: { ...target },
+          guesses: [...gameState.currentGuesses],
+          won: true,
+          triesUsed: triesUsedForScore,
+          wrongTries: triesBeforeWin,
+          points,
+          closestMiss: gameState.currentGuesses.length
+            ? [...gameState.currentGuesses].sort((a, b) => a.distanceKm - b.distanceKm)[0]
+            : null
+        };
+        gameState.roundsData.push(roundRecord);
+        gameState.totalScore += points;
+        showSoloRoundResult(roundRecord);
+        return;
+      }
+
+      const clue = getGuessClue(candidate, target);
+      const wrongRecord = {
+        id: candidate.id,
+        city: candidate.city,
+        region: candidate.region,
+        centerLat: candidate.centerLat,
+        centerLng: candidate.centerLng,
+        distanceKm: clue.distanceKm,
+        direction: clue.direction,
+        sameRegion: clue.sameRegion
+      };
+      gameState.currentGuesses.push(wrongRecord);
+      clearGuessInput();
+      renderGuessHistory();
+      updateTriesUI();
+      hintMsg.textContent = `${formatDistance(clue.distanceKm)} ${clue.direction.arrow} ${clue.direction.label}${clue.sameRegion ? (gameState.mode === "india" ? " • SAME STATE" : " • SAME COUNTRY") : ""}`;
+
+      if (gameState.isMultiplayer) {
+        notifyProgressToHost("wrong", gameState.currentGuesses.length - 1, candidate.id);
+        if (gameState.currentGuesses.length >= MAX_TRIES) {
+          gameState.mpMyFinished = true;
+          searchInput.disabled = true;
+          submitBtn.disabled = true;
+          closeMobileSheet();
+          guessPanel.classList.add("hidden");
+          mobileFab.classList.add("hidden");
+          document.getElementById("mp-spectate-banner").classList.remove("hidden");
+          document.getElementById("mp-spectate-text").textContent = "Out of lives! Waiting for the round to finish...";
+        }
+        return;
+      }
+
+      if (gameState.currentGuesses.length >= MAX_TRIES) {
+        const roundRecord = {
+          target: { ...target },
+          guesses: [...gameState.currentGuesses],
+          won: false,
+          triesUsed: MAX_TRIES,
+          wrongTries: MAX_TRIES,
+          points: 0,
+          closestMiss: [...gameState.currentGuesses].sort((a, b) => a.distanceKm - b.distanceKm)[0] || null
+        };
+        gameState.roundsData.push(roundRecord);
+        showSoloRoundResult(roundRecord);
+      }
+    }
+
+    function showSoloRoundResult(record) {
+      closeMobileSheet();
+      document.getElementById("round-modal").classList.remove("hidden");
+      document.getElementById("rm-mp-podium").classList.add("hidden");
+      document.getElementById("rm-solo-metrics").classList.remove("hidden");
+      document.getElementById("btn-rm-leave-mp").classList.add("hidden");
+
+      const verdict = document.getElementById("rm-verdict");
+      verdict.className = `ticket-verdict ${record.won ? "won" : "lost"}`;
+      verdict.textContent = record.won
+        ? `SPOT ON • TRY ${record.triesUsed} OF ${MAX_TRIES}`
+        : "OUT OF LIVES • CITY NOT FOUND";
+
+      const target = record.target;
+      document.getElementById("rm-actual-city").textContent = `${target.city}, ${target.region}`;
+      const roadStr = target.roadName ? `${target.roadName} • ` : "";
+      document.getElementById("rm-actual-coords").textContent = `This was the answer • ${roadStr}${target.lat.toFixed(4)}°, ${target.lng.toFixed(4)}°`;
+
+      const pts = document.getElementById("rm-points");
+      pts.textContent = `${record.points > 0 ? "+" : ""}${record.points.toLocaleString()}`;
+      pts.classList.toggle("zero", record.points === 0);
+      document.getElementById("rm-points-sub").textContent = `OUT OF ${TRY_POINTS[0].toLocaleString()}`;
+      document.getElementById("rm-tries-used").textContent = `${record.triesUsed} / ${MAX_TRIES}`;
+      document.getElementById("rm-closest-miss").textContent = record.closestMiss
+        ? formatDistance(record.closestMiss.distanceKm)
+        : "No misses — exact!";
+      document.getElementById("rm-total-score").textContent = `${gameState.totalScore.toLocaleString()} pts`;
+
+      const nextBtn = document.getElementById("btn-next-round");
+      nextBtn.disabled = false;
+      nextBtn.textContent = gameState.round >= gameState.totalRounds ? "View Final Atlas →" : "Next City →";
+      renderResultRevealMap(target, record.guesses);
+    }
+
+    function destroyLeafletMap(mapRef) {
+      if (!mapRef) return null;
+      try { mapRef.remove(); } catch (e) {}
+      return null;
+    }
+
+    function renderResultRevealMap(target, guesses = []) {
+      const mapEl = document.getElementById("result-map");
+      resultMap = destroyLeafletMap(resultMap);
+      mapEl.innerHTML = "";
+      if (typeof L === "undefined") {
+        mapEl.innerHTML = `<div style="height:100%;display:grid;place-items:center;padding:16px;text-align:center;font:600 13px 'Space Grotesk',sans-serif;color:#4b514b;">Map tiles are unavailable offline. Answer: ${esc(target.city)}, ${esc(target.region)}.</div>`;
+        return;
+      }
+
+      resultMap = L.map(mapEl, { scrollWheelZoom: false, zoomControl: true }).setView([target.lat, target.lng], 11);
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: "© OpenStreetMap contributors"
+      }).addTo(resultMap);
+      const actual = L.marker([target.lat, target.lng]).addTo(resultMap);
+      actual.bindPopup(`<strong>${esc(target.city)}, ${esc(target.region)}</strong><br>This was the answer`).openPopup();
+
+      const bounds = [ [target.lat, target.lng] ];
+      guesses.forEach((g, idx) => {
+        if (!Number.isFinite(g.centerLat) || !Number.isFinite(g.centerLng)) return;
+        L.circleMarker([g.centerLat, g.centerLng], {
+          radius: 6,
+          color: "#c94422",
+          fillColor: "#c94422",
+          fillOpacity: 0.9,
+          weight: 2
+        }).addTo(resultMap).bindPopup(`Guess ${idx + 1}: ${esc(g.city)}`);
+        bounds.push([g.centerLat, g.centerLng]);
+      });
+      if (bounds.length > 1) resultMap.fitBounds(bounds, { padding: [24, 24], maxZoom: 11 });
+      setTimeout(() => { if (resultMap) resultMap.invalidateSize(); }, 120);
+    }
+
+    function renderSummaryMap(rounds) {
+      const mapEl = document.getElementById("summary-map");
+      summaryMap = destroyLeafletMap(summaryMap);
+      mapEl.innerHTML = "";
+      if (typeof L === "undefined") {
+        mapEl.innerHTML = `<div style="height:100%;display:grid;place-items:center;padding:16px;text-align:center;font:600 13px 'Space Grotesk',sans-serif;color:#4b514b;">Summary map unavailable offline.</div>`;
+        return;
+      }
+      const points = rounds.map(r => r.target).filter(t => t && Number.isFinite(t.lat) && Number.isFinite(t.lng));
+      if (!points.length) return;
+      summaryMap = L.map(mapEl, { scrollWheelZoom: false, zoomControl: true }).setView([points[0].lat, points[0].lng], 4);
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: "© OpenStreetMap contributors"
+      }).addTo(summaryMap);
+      const bounds = [];
+      points.forEach((t, idx) => {
+        L.marker([t.lat, t.lng]).addTo(summaryMap)
+          .bindPopup(`<strong>${idx + 1}. ${esc(t.city)}</strong><br>${esc(t.region)}`);
+        bounds.push([t.lat, t.lng]);
+      });
+      if (bounds.length > 1) summaryMap.fitBounds(bounds, { padding: [24, 24] });
+      setTimeout(() => { if (summaryMap) summaryMap.invalidateSize(); }, 120);
+    }
+
+    function showSoloSummary() {
+      resultMap = destroyLeafletMap(resultMap);
+      document.getElementById("game-screen").classList.add("hidden");
+      document.getElementById("round-modal").classList.add("hidden");
+      document.getElementById("summary-screen").classList.remove("hidden");
+      document.getElementById("sum-rank-badge").textContent = getRankBadge(gameState.totalScore, gameState.mode);
+      document.getElementById("sum-total-score").innerHTML = `${gameState.totalScore.toLocaleString()} <span>/ ${(gameState.totalRounds * TRY_POINTS[0]).toLocaleString()}</span>`;
+      document.getElementById("sum-subtitle").textContent = `${gameState.mode.toUpperCase()} MODE • ${gameState.roundsData.length} CITIES COMPLETED`;
+
+      const stats = loadStats();
+      const scoreKey = gameState.mode === "india" ? "indiaBest" : "worldBest";
+      const previousBest = Number(stats[scoreKey] || 0);
+      const isNewRecord = gameState.totalScore > previousBest;
+      if (isNewRecord) stats[scoreKey] = gameState.totalScore;
+      stats.gamesPlayed = (stats.gamesPlayed || 0) + 1;
+      saveStats(stats);
+      document.getElementById("sum-new-record").classList.toggle("hidden", !isNewRecord);
+
+      document.getElementById("sum-table-body").innerHTML = gameState.roundsData.map((r, idx) => `
+        <tr>
+          <td>${idx + 1}</td>
+          <td><strong>${esc(r.target.city)}</strong><div class="mono" style="font-size:10.5px;color:var(--ink-soft);">${esc(r.target.region)}</div></td>
+          <td>${r.won ? `Found in ${r.triesUsed}/${MAX_TRIES}` : "Not found"}</td>
+          <td style="text-align:right;font-family:'IBM Plex Mono',monospace;font-weight:700;">${r.points.toLocaleString()}</td>
+        </tr>
+      `).join("");
+      renderSummaryMap(gameState.roundsData);
+      refreshLandingStats();
+    }
+
+    function returnToMenu() {
+      resultMap = destroyLeafletMap(resultMap);
+      summaryMap = destroyLeafletMap(summaryMap);
+      document.getElementById("landing-screen").classList.remove("hidden");
+      document.getElementById("lobby-screen").classList.add("hidden");
+      document.getElementById("game-screen").classList.add("hidden");
+      document.getElementById("round-modal").classList.add("hidden");
+      document.getElementById("summary-screen").classList.add("hidden");
+      document.getElementById("mp-status-popover").classList.add("hidden");
+      document.getElementById("mp-spectate-banner").classList.add("hidden");
+      document.getElementById("btn-mp-status").classList.add("hidden");
+      document.getElementById("btn-reroll-spot").classList.remove("hidden");
+      document.getElementById("mob-second-btn").textContent = "↻ New Street";
+      document.getElementById("mob-second-btn").classList.remove("mp-hl");
+      document.getElementById("mob-quit-btn").textContent = "✕ Menu";
+      document.getElementById("btn-quit").textContent = "✕ Menu";
+      document.getElementById("streetview-frame").src = "about:blank";
+      closeMobileSheet();
+      refreshLandingStats();
+      broadcastMyProfileUpdate();
+    }
+
+    async function rerollCurrentStreet() {
+      if (!gameState.currentTarget || gameState.isMultiplayer) return;
+      showLoader("FINDING ANOTHER ROAD IN THIS CITY...");
+      try {
+        const drop = await getRandomRoadDropForCity(gameState.currentTarget);
+        Object.assign(gameState.currentTarget, drop);
+      } catch (e) {
+        Object.assign(gameState.currentTarget, pickFallbackAnchorPoint(gameState.currentTarget.anchors, gameState.currentTarget.usedAnchorIdxs));
+      }
+      loadStreetView(gameState.currentTarget.lat, gameState.currentTarget.lng, gameState.currentTarget.heading);
+    }
+
+    function resetCurrentStreetView() {
+      if (!gameState.currentTarget) return;
+      loadStreetView(gameState.currentTarget.lat, gameState.currentTarget.lng, gameState.currentTarget.heading);
+    }
+
+    function handleQuitGame() {
+      if (gameState.isMultiplayer && p2p.room) leaveMultiplayerLobby();
+      else returnToMenu();
+    }
+
+    /* =========================================================================
+       LANDING STATS, BUTTON WIRING & FIRST-LOAD INITIALIZATION
+    ========================================================================= */
+    function refreshLandingStats() {
+      const stats = loadStats();
+      const indiaCount = Object.values(INDIA_DB).reduce((sum, cities) => sum + cities.length, 0);
+      const worldCount = Object.values(WORLD_DB).reduce((sum, cities) => sum + cities.length, 0);
+      document.getElementById("hs-india").textContent = Number(stats.indiaBest || 0).toLocaleString();
+      document.getElementById("hs-world").textContent = Number(stats.worldBest || 0).toLocaleString();
+      document.getElementById("stat-mp-wins").textContent = Number(stats.mpWins || 0).toLocaleString();
+      document.getElementById("india-city-count").textContent = `${indiaCount} Cities`;
+      document.getElementById("world-city-count").textContent = `${worldCount} Cities`;
+      refreshSocialBadges();
+    }
+
+    document.getElementById("btn-submit-guess").addEventListener("click", submitCityGuess);
+    document.getElementById("btn-reset-view").addEventListener("click", resetCurrentStreetView);
+    document.getElementById("mob-reset-btn").addEventListener("click", resetCurrentStreetView);
     document.getElementById("btn-reroll-spot").addEventListener("click", rerollCurrentStreet);
     document.getElementById("mob-second-btn").addEventListener("click", () => {
       if (gameState.isMultiplayer) toggleMpStatusPopover();
       else rerollCurrentStreet();
     });
-
-    document.getElementById("btn-mp-status").addEventListener("click", () => toggleMpStatusPopover());
     document.getElementById("btn-fullscreen").addEventListener("click", toggleFullscreen);
     document.getElementById("mob-fs-btn").addEventListener("click", toggleFullscreen);
-
-    function handleQuitClick() {
-      if (gameState.isMultiplayer) leaveMultiplayerLobby();
-      else returnToMenu();
-    }
-    document.getElementById("btn-quit").addEventListener("click", handleQuitClick);
-    document.getElementById("mob-quit-btn").addEventListener("click", handleQuitClick);
-
-    collapseBtn.addEventListener("click", () => {
-      const collapsed = guessPanel.classList.toggle("collapsed");
-      collapseBtn.textContent = collapsed ? "+" : "–";
-    });
-    document.getElementById("panel-header-toggle").addEventListener("click", () => {
-      if (window.innerWidth > 680) {
-        const collapsed = guessPanel.classList.toggle("collapsed");
-        collapseBtn.textContent = collapsed ? "+" : "–";
-      }
-    });
-
+    document.getElementById("btn-quit").addEventListener("click", handleQuitGame);
+    document.getElementById("mob-quit-btn").addEventListener("click", handleQuitGame);
+    document.getElementById("btn-mp-status").addEventListener("click", () => toggleMpStatusPopover());
     mobileFab.addEventListener("click", openMobileSheet);
     document.getElementById("btn-mobile-close-sheet").addEventListener("click", closeMobileSheet);
+    collapseBtn.addEventListener("click", toggleGuessPanel);
+    panelHeader.addEventListener("click", toggleGuessPanel);
 
-    document.getElementById("btn-next-round").addEventListener("click", () => {
-      if (gameState.isMultiplayer && p2p.room) {
-        if (!p2p.isHost) return;
-        if (p2p.room.currentRound >= p2p.room.totalRounds) {
-          hostReturnToLobbyFromModal();
-        } else {
-          hostStartMultiplayerRound(false);
-        }
-        return;
+    document.getElementById("btn-next-round").addEventListener("click", async () => {
+      if (gameState.isMultiplayer) {
+        if (!p2p.isHost || !p2p.room || p2p.room.state !== "round_end") return;
+        if (p2p.room.currentRound >= p2p.room.totalRounds) hostReturnToLobbyFromModal();
+        else await hostStartMultiplayerRound(false);
+      } else if (gameState.round >= gameState.totalRounds) {
+        showSoloSummary();
+      } else {
+        await startSoloRound();
       }
-
-      if (gameState.round >= gameState.totalRounds) showFinalSummary();
-      else startNextSoloRound();
     });
 
     document.getElementById("btn-play-again").addEventListener("click", () => startSoloGame(gameState.mode));
     document.getElementById("btn-back-menu").addEventListener("click", returnToMenu);
 
-    /* =========================================================================
-       BOOT APPLICATION
-    ========================================================================= */
+    // Release the deterministic PeerJS address when the tab is closed so the
+    // same device can reopen ROADBOOK without being assigned a different ID.
+    function releasePeerOnPageExit() {
+      try {
+        p2p.conns.forEach(conn => { try { conn.close(); } catch (e) {} });
+        if (p2p.peer && !p2p.peer.destroyed) p2p.peer.destroy();
+      } catch (e) { console.warn("ROADBOOK page-exit cleanup failed:", e); }
+    }
+    window.addEventListener("pagehide", releasePeerOnPageExit);
+    window.addEventListener("beforeunload", releasePeerOnPageExit);
+    window.addEventListener("pageshow", event => {
+      if (event.persisted && identityReady && (!p2p.peer || p2p.peer.destroyed)) {
+        setTimeout(() => { if (!p2p.peer || p2p.peer.destroyed) initP2P(); }, 500);
+      }
+    });
+
     refreshLandingStats();
-    initP2P();
+    updateIdentityPersistenceUI();
+    renderFriendsList();
+    renderNotifsList();
+    initializeProfileAndNetwork().catch(error => {
+      console.error("ROADBOOK identity initialization failed:", error);
+      identityReady = true;
+      if (!myProfile.id) {
+        const id = generateReplacementPlayerId();
+        myProfile.id = id;
+        myProfile.name = `Explorer-${id.slice(0, 3)}`;
+      }
+      updateProfileUI();
+      updateIdentityPersistenceUI();
+      initP2P();
+    });
+    syncFullscreenButtons();
   </script>
 </body>
 </html>
