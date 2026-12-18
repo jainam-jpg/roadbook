@@ -1898,7 +1898,7 @@
               <button class="action-btn" id="btn-send-req" onclick="sendFriendRequestById()">Send Request</button>
             </div>
             <div id="add-id-feedback" style="font-size:12.5px; color:var(--ink-soft); margin-top:4px;">
-              Both players must have ROADBOOK open to exchange a serverless P2P friend request.
+              Both players must have ROADBOOK open and show a green P2P status. Requests are delivered directly over WebRTC.
             </div>
           </div>
 
@@ -2695,7 +2695,10 @@
     const p2p = {
       peer: null,
       ready: false,
-      conns: new Map(),           // shortId -> DataConnection
+      conns: new Map(),           // shortId -> active DataConnection
+      connecting: new Map(),      // shortId -> queued connection attempt
+      pendingRequests: new Map(), // requestId -> ACK waiter
+      requestCounter: 0,
       friends: loadFriends(),     // [{ id, name }]
       presence: new Map(),        // shortId -> { online, status, lastSeen, name }
       notifications: [],          // [{ uid, type:'friend_req'|'game_invite', fromId, fromName, hostId?, ts }]
@@ -2705,7 +2708,8 @@
       countdownTimer: null,
       preloadedTarget: null,
       countdownToken: 0,
-      heartbeatTimer: null
+      heartbeatTimer: null,
+      lastPeerErrorToast: 0
     };
 
     // Active Gameplay State (Solo or MP)
@@ -2984,11 +2988,14 @@
        SERVERLESS P2P NETWORKING ENGINE (PEERJS WEBRTC)
     ========================================================================= */
     function toFullPeerId(shortId) {
+      // A deterministic PeerJS address is derived from the permanent visible ID.
+      // Both devices must use the same ROADBOOK build for this mapping.
       return `${PEER_PREFIX}${String(shortId).trim()}`;
     }
 
     function toShortId(fullPeerId) {
-      return String(fullPeerId || "").replace(PEER_PREFIX, "");
+      const value = String(fullPeerId || "");
+      return value.startsWith(PEER_PREFIX) ? value.slice(PEER_PREFIX.length) : "";
     }
 
     function updateProfileUI() {
@@ -3010,54 +3017,145 @@
       else lbl.textContent = "CONNECTING P2P...";
     }
 
+    function getPeerErrorText(err) {
+      const type = err && err.type ? err.type : "unknown";
+      if (type === "peer-unavailable") return "That Player ID is not currently registered online. Ask the other device to open ROADBOOK and wait until its P2P status turns green.";
+      if (["network", "server-error", "socket-error", "socket-closed"].includes(type)) {
+        return "Could not reach the free PeerJS signaling service. Check both devices' internet connections or try another network.";
+      }
+      if (type === "browser-incompatible") return "This browser does not support the WebRTC features required for multiplayer. Update Chrome or use another modern browser.";
+      if (type === "invalid-id") return "The generated PeerJS address was rejected. Refresh ROADBOOK to retry network registration.";
+      if (type === "webrtc") return "The signaling handshake started, but this network could not establish a WebRTC data channel. Try both devices on Wi-Fi or a different network.";
+      if (type === "unavailable-id") return "This Player ID is already active on another ROADBOOK session.";
+      return (err && err.message) ? String(err.message) : "Unknown PeerJS connection error.";
+    }
+
+    function generateReplacementPlayerId() {
+      const bytes = new Uint32Array(1);
+      if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(bytes);
+      else bytes[0] = Math.floor(Math.random() * 0xffffffff);
+      return String(10000 + (bytes[0] % 90000));
+    }
+
+    function failQueuedConnection(shortId, message) {
+      const attempt = p2p.connecting.get(shortId);
+      if (!attempt) return;
+      clearTimeout(attempt.timer);
+      p2p.connecting.delete(shortId);
+      try { if (attempt.conn && !attempt.conn.open) attempt.conn.close(); } catch (e) {}
+      const activeConn = p2p.conns.get(shortId);
+      if (!activeConn || !activeConn.open) markPeerPresence(shortId, false);
+      attempt.queue.forEach(item => {
+        if (item.onResult) item.onResult(false, message);
+      });
+    }
+
     function initP2P() {
       updateProfileUI();
+      setP2PStatusDot("connecting");
       if (typeof Peer === "undefined") {
+        p2p.ready = false;
         setP2PStatusDot("offline");
+        showToast("PeerJS did not load. Check your internet connection or refresh ROADBOOK.", "error", 7000);
         return;
       }
 
+      // PeerJS Cloud is the free signaling rendezvous. Game data is sent over
+      // encrypted WebRTC data channels, directly between player devices.
+      const peerOptions = {
+        host: "0.peerjs.com",
+        port: 443,
+        path: "/",
+        secure: true,
+        debug: 1,
+        pingInterval: 5000
+        // Do not override PeerJS 1.5.4's built-in ICE configuration here.
+        // Its defaults include STUN and the library's configured TURN endpoints.
+        // Deployments should add their own managed TURN credentials if a network
+        // requires relay traversal; never hard-code temporary public credentials.
+      };
+
+      const myPeerId = toFullPeerId(myProfile.id);
       try {
-        p2p.peer = new Peer(toFullPeerId(myProfile.id), { debug: 0 });
+        p2p.peer = new Peer(myPeerId, peerOptions);
       } catch (e) {
+        p2p.ready = false;
         setP2PStatusDot("offline");
+        showToast(`P2P startup failed: ${e.message || e}`, "error", 7000);
         return;
       }
 
-      p2p.peer.on("open", () => {
+      const thisPeer = p2p.peer;
+      thisPeer.on("open", registeredId => {
+        if (p2p.peer !== thisPeer) return;
         p2p.ready = true;
         setP2PStatusDot("online");
+        console.info("ROADBOOK P2P registered:", registeredId || myPeerId);
         pingAllFriends(false);
       });
 
-      p2p.peer.on("connection", conn => {
-        wireDataConnection(conn);
-      });
+      thisPeer.on("connection", conn => wireDataConnection(conn));
 
-      p2p.peer.on("disconnected", () => {
+      thisPeer.on("disconnected", () => {
+        if (p2p.peer !== thisPeer) return;
         p2p.ready = false;
-        setP2PStatusDot("");
+        setP2PStatusDot("connecting");
+        console.warn("ROADBOOK PeerJS signaling disconnected; reconnecting...");
         setTimeout(() => {
-          if (p2p.peer && !p2p.peer.destroyed && p2p.peer.disconnected) {
-            try { p2p.peer.reconnect(); } catch (e) {}
+          if (p2p.peer === thisPeer && !thisPeer.destroyed && thisPeer.disconnected) {
+            try { thisPeer.reconnect(); } catch (e) { console.warn("Peer reconnect failed", e); }
           }
-        }, 2000);
+        }, 1800);
       });
 
-      p2p.peer.on("error", err => {
-        if (err && err.type === "unavailable-id") {
-          // Rare collision: regenerate the permanent device ID and reconnect.
-          try { if (p2p.peer && !p2p.peer.destroyed) p2p.peer.destroy(); } catch (e) {}
-          p2p.peer = null;
+      thisPeer.on("close", () => {
+        if (p2p.peer !== thisPeer) return;
+        p2p.ready = false;
+        setP2PStatusDot("offline");
+      });
+
+      thisPeer.on("error", err => {
+        if (p2p.peer !== thisPeer) return;
+        const type = err && err.type ? err.type : "unknown";
+        console.error("ROADBOOK PeerJS error:", type, err);
+
+        if (type === "unavailable-id") {
+          // Rare five-digit collision: create a new permanent ID and tell the user.
           p2p.ready = false;
-          myProfile.id = String(10000 + Math.floor(Math.random() * 90000));
+          setP2PStatusDot("offline");
+          try { thisPeer.destroy(); } catch (e) {}
+          p2p.peer = null;
+          myProfile.id = generateReplacementPlayerId();
           saveProfile(myProfile);
           updateProfileUI();
-          setTimeout(initP2P, 400);
+          showToast(`Player ID collision detected. Your new ID is #${myProfile.id}; share this ID with friends.`, "error", 9000);
+          setTimeout(initP2P, 500);
+          return;
+        }
+
+        if (type === "peer-unavailable") {
+          const detail = String(err && err.message || "");
+          let matched = false;
+          [...p2p.connecting.keys()].forEach(shortId => {
+            if (detail.includes(toFullPeerId(shortId)) || p2p.connecting.size === 1) {
+              matched = true;
+              failQueuedConnection(shortId, getPeerErrorText(err));
+            }
+          });
+          if (!matched) console.warn("PeerJS could not find the requested remote peer:", detail);
+          return;
+        }
+
+        if (["network", "server-error", "socket-error", "socket-closed", "browser-incompatible", "invalid-id", "invalid-key", "ssl-unavailable"].includes(type)) {
+          p2p.ready = false;
+          setP2PStatusDot("offline");
+          if (Date.now() - p2p.lastPeerErrorToast > 10000) {
+            p2p.lastPeerErrorToast = Date.now();
+            showToast(`P2P: ${getPeerErrorText(err)}`, "error", 8000);
+          }
         }
       });
 
-      // Live Presence Heartbeat every 12 seconds (one timer per device).
       if (!p2p.heartbeatTimer) {
         p2p.heartbeatTimer = setInterval(() => {
           if (p2p.ready) pingAllFriends(false);
@@ -3066,9 +3164,18 @@
     }
 
     function wireDataConnection(conn) {
+      if (!conn || conn.__roadbookWired) return;
+      conn.__roadbookWired = true;
       const remoteId = toShortId(conn.peer);
+      if (!/^\d{5}$/.test(remoteId)) {
+        console.warn("Ignoring connection with invalid ROADBOOK peer id:", conn.peer);
+        try { conn.close(); } catch (e) {}
+        return;
+      }
 
       conn.on("open", () => {
+        // Prefer the newest open path. Closing an older parallel path must not
+        // erase this connection from the active peer map.
         p2p.conns.set(remoteId, conn);
         markPeerPresence(remoteId, true, null, "Online");
         sendSafe(conn, {
@@ -3077,6 +3184,16 @@
           fromName: myProfile.name,
           status: getMyActivityStatus()
         });
+
+        // If both devices initiated at once, use whichever channel opens first
+        // and flush messages queued behind the competing attempt.
+        const attempt = p2p.connecting.get(remoteId);
+        if (attempt && attempt.conn !== conn) {
+          clearTimeout(attempt.timer);
+          p2p.connecting.delete(remoteId);
+          try { if (attempt.conn && !attempt.conn.open) attempt.conn.close(); } catch (e) {}
+          attempt.queue.forEach(item => sendRequestWithAck(conn, remoteId, item.payload, item.onResult));
+        }
       });
 
       conn.on("data", msg => {
@@ -3086,64 +3203,134 @@
 
       conn.on("close", () => {
         if (p2p.conns.get(remoteId) === conn) p2p.conns.delete(remoteId);
-        markPeerPresence(remoteId, false);
-        handlePeerDroppedFromRoom(remoteId);
+        const current = p2p.conns.get(remoteId);
+        if (!current || !current.open) {
+          markPeerPresence(remoteId, false);
+          handlePeerDroppedFromRoom(remoteId);
+        }
+        const attempt = p2p.connecting.get(remoteId);
+        if (attempt && attempt.conn === conn) failQueuedConnection(remoteId, "The P2P connection closed before it was ready. Retry from Add ID.");
+        [...p2p.pendingRequests.entries()].forEach(([requestId, pending]) => {
+          // A duplicate/older connection may close while a newer channel remains
+          // alive. Only fail requests that were sent on this exact connection.
+          if (pending.targetId === remoteId && pending.conn === conn) {
+            clearTimeout(pending.timer);
+            p2p.pendingRequests.delete(requestId);
+            if (pending.onResult) pending.onResult(false, "The other device closed the P2P connection before acknowledging the request.");
+          }
+        });
       });
 
-      conn.on("error", () => {
+      conn.on("error", err => {
+        console.warn("ROADBOOK data-channel error with", remoteId, err);
+        const attempt = p2p.connecting.get(remoteId);
+        if (attempt && attempt.conn === conn) failQueuedConnection(remoteId, getPeerErrorText(err));
         if (p2p.conns.get(remoteId) === conn) p2p.conns.delete(remoteId);
-        markPeerPresence(remoteId, false);
+        const current = p2p.conns.get(remoteId);
+        if (!current || !current.open) markPeerPresence(remoteId, false);
       });
     }
 
     function sendSafe(conn, payload) {
       if (conn && conn.open) {
-        try { conn.send(payload); return true; } catch (e) {}
+        try { conn.send(payload); return true; }
+        catch (e) { console.warn("ROADBOOK send failed", e); }
       }
       return false;
     }
 
+    function sendRequestWithAck(conn, targetShortId, payload, onResult) {
+      const requestId = `rb-${myProfile.id}-${Date.now()}-${++p2p.requestCounter}`;
+      const timer = setTimeout(() => {
+        const pending = p2p.pendingRequests.get(requestId);
+        if (!pending) return;
+        p2p.pendingRequests.delete(requestId);
+        if (pending.onResult) pending.onResult(false, "The P2P data channel opened, but the other device did not acknowledge the request. Check that it is still open, then retry.");
+      }, 12000);
+
+      p2p.pendingRequests.set(requestId, { targetId: targetShortId, conn, onResult, timer });
+      const sent = sendSafe(conn, { ...payload, _rbRequestId: requestId });
+      if (!sent) {
+        clearTimeout(timer);
+        p2p.pendingRequests.delete(requestId);
+        if (onResult) onResult(false, "The P2P data channel closed before the request could be sent.");
+      }
+    }
+
+    function resolveP2PRequest(requestId, remoteId, ok, message, peerName = null, peerStatus = "Online") {
+      const pending = p2p.pendingRequests.get(requestId);
+      if (!pending || pending.targetId !== remoteId) return;
+      clearTimeout(pending.timer);
+      p2p.pendingRequests.delete(requestId);
+      if (ok) markPeerPresence(pending.targetId, true, peerName, peerStatus);
+      if (pending.onResult) pending.onResult(ok, message || "");
+    }
+
     function connectAndSend(targetShortId, payload, onResult) {
-      if (!p2p.peer || !p2p.ready) {
-        if (onResult) onResult(false, "Still connecting to P2P network...");
+      const targetId = String(targetShortId || "").trim();
+      if (!/^\d{5}$/.test(targetId)) {
+        if (onResult) onResult(false, "Enter a valid 5-digit Player ID.");
+        return;
+      }
+      if (targetId === myProfile.id) {
+        if (onResult) onResult(false, "You cannot connect to your own Player ID.");
+        return;
+      }
+      if (!p2p.peer || !p2p.ready || p2p.peer.destroyed || p2p.peer.disconnected) {
+        if (onResult) onResult(false, "Your P2P network is not ready yet. Wait until Profile shows P2P NETWORK ONLINE, then retry.");
         return;
       }
 
-      const existing = p2p.conns.get(targetShortId);
+      const existing = p2p.conns.get(targetId);
       if (existing && existing.open) {
-        sendSafe(existing, payload);
-        if (onResult) onResult(true);
+        sendRequestWithAck(existing, targetId, payload, onResult);
         return;
       }
 
-      let settled = false;
-      const conn = p2p.peer.connect(toFullPeerId(targetShortId), { reliable: true });
+      const currentAttempt = p2p.connecting.get(targetId);
+      if (currentAttempt) {
+        currentAttempt.queue.push({ payload, onResult });
+        return;
+      }
+
+      let conn;
+      try {
+        conn = p2p.peer.connect(toFullPeerId(targetId), {
+          reliable: true,
+          serialization: "json",
+          metadata: { fromId: myProfile.id, fromName: myProfile.name, app: "ROADBOOK" }
+        });
+      } catch (err) {
+        if (onResult) onResult(false, `Could not start the P2P connection: ${err.message || err}`);
+        return;
+      }
+
+      if (!conn) {
+        if (onResult) onResult(false, "PeerJS did not create a data connection. Refresh and retry.");
+        return;
+      }
+
+      const attempt = {
+        conn,
+        queue: [{ payload, onResult }],
+        timer: setTimeout(() => {
+          failQueuedConnection(targetId, "No WebRTC data channel was established within 18 seconds. The player may be offline, still connecting, or a network/firewall may be blocking peer-to-peer traffic.");
+        }, 18000)
+      };
+      p2p.connecting.set(targetId, attempt);
       wireDataConnection(conn);
 
-      const timeout = setTimeout(() => {
-        if (!settled) {
-          settled = true;
-          markPeerPresence(targetShortId, false);
-          if (onResult) onResult(false, "Player is offline or ID not found.");
-        }
-      }, 4200);
-
       conn.on("open", () => {
-        if (!settled) {
-          settled = true;
-          clearTimeout(timeout);
-          sendSafe(conn, payload);
-          if (onResult) onResult(true);
-        }
+        const liveAttempt = p2p.connecting.get(targetId);
+        if (!liveAttempt || liveAttempt.conn !== conn) return;
+        clearTimeout(liveAttempt.timer);
+        p2p.connecting.delete(targetId);
+        liveAttempt.queue.forEach(item => sendRequestWithAck(conn, targetId, item.payload, item.onResult));
       });
 
-      conn.on("error", () => {
-        if (!settled) {
-          settled = true;
-          clearTimeout(timeout);
-          markPeerPresence(targetShortId, false);
-          if (onResult) onResult(false, "Could not reach player right now.");
-        }
+      conn.on("error", err => {
+        const liveAttempt = p2p.connecting.get(targetId);
+        if (liveAttempt && liveAttempt.conn === conn) failQueuedConnection(targetId, getPeerErrorText(err));
       });
     }
 
@@ -3221,6 +3408,22 @@
        P2P MESSAGE ROUTER
     ========================================================================= */
     function handleIncomingMessage(remoteId, conn, msg) {
+      if (msg.type === "RB_ACK") {
+        resolveP2PRequest(msg.requestId, remoteId, true, "", msg.fromName || null, msg.status || "Online");
+        return;
+      }
+
+      // Confirm receipt to the sender before dispatching the requested operation.
+      if (msg._rbRequestId) {
+        sendSafe(conn, {
+          type: "RB_ACK",
+          requestId: msg._rbRequestId,
+          fromId: myProfile.id,
+          fromName: myProfile.name,
+          status: getMyActivityStatus()
+        });
+      }
+
       if (msg.fromName) {
         markPeerPresence(remoteId, true, msg.fromName, msg.status || "Online");
       }
@@ -3486,7 +3689,7 @@
 
       const btn = document.getElementById("btn-send-req");
       btn.disabled = true;
-      fb.textContent = `Searching P2P network for #${targetId}...`;
+      fb.textContent = `Connecting to #${targetId} over WebRTC... This can take up to 18 seconds.`;
 
       connectAndSend(
         targetId,
@@ -3998,30 +4201,40 @@
 
     function hostHandlePlayerProgress(playerId, msg) {
       const r = p2p.room;
-      if (!r || r.state !== "playing") return;
+      if (!r || r.state !== "playing" || !r.target) return;
       const player = r.players.find(p => p.id === playerId);
-      if (!player || player.status !== "playing") return;
+      if (!player || player.status !== "playing" || player.disconnected) return;
 
-      if (msg.action === "wrong") {
-        player.triesUsed = Math.min(MAX_TRIES, Math.max(player.triesUsed, Number(msg.triesUsed) || 0));
+      // The host owns the answer and placement order. A guess is accepted only once
+      // and only in sequence; a guest cannot claim a win without matching the room target.
+      const seq = Number(msg.guessSeq);
+      if (!Number.isInteger(seq) || seq !== player.triesUsed + 1 || seq > MAX_TRIES) return;
+      const isActuallyCorrect = String(msg.guessId || "") === String(r.target.id || "");
+
+      if (msg.action === "won" && isActuallyCorrect) {
         player.livesLeft = Math.max(0, MAX_TRIES - player.triesUsed);
-        if (player.livesLeft <= 0) {
-          player.status = "failed";
-          hostBroadcastToast(`${player.name} ran out of lives!`, "error");
-        }
-      } else if (msg.action === "won") {
-        player.triesUsed = Math.min(MAX_TRIES - 1, Math.max(player.triesUsed, Number(msg.triesUsed) || 0));
-        player.livesLeft = Math.max(1, MAX_TRIES - player.triesUsed);
         player.status = "won";
         const place = r.placements.length + 1;
         player.place = place;
-        // Placement + lives points
         const placeBonus = Math.max(1000, 6000 - place * 1000);
         player.roundPoints = placeBonus;
         player.totalPoints += placeBonus;
         r.placements.push(player.id);
-
         hostBroadcastToast(`🏆 ${player.name} guessed! (${ordinal(place)} Place)`, "success");
+      } else {
+        // A wrong answer (or a forged win claim) consumes one life.
+        player.triesUsed = seq;
+        player.livesLeft = Math.max(0, MAX_TRIES - player.triesUsed);
+        if (player.livesLeft <= 0) {
+          player.status = "failed";
+          hostBroadcastToast(`${player.name} ran out of lives!`, "error");
+        } else if (msg.action === "won" && !isActuallyCorrect) {
+          sendSafe(p2p.conns.get(playerId), {
+            type: "TOAST_EVENT",
+            text: "The host could not verify that city as the answer. One life was used.",
+            kind: "error"
+          });
+        }
       }
 
       hostCheckMultiplayerRoundEnd();
@@ -4865,16 +5078,29 @@
       };
     }
 
-    function notifyProgressToHost(action, triesUsed) {
-      const payload = { type: "PLAYER_PROGRESS", action, fromId: myProfile.id, triesUsed };
+    function notifyProgressToHost(action, wrongTriesBeforeGuess, guessId) {
+      const payload = {
+        type: "PLAYER_PROGRESS",
+        action,
+        fromId: myProfile.id,
+        guessSeq: Number(wrongTriesBeforeGuess) + 1,
+        guessId: String(guessId || "")
+      };
       if (p2p.isHost) {
         hostHandlePlayerProgress(myProfile.id, payload);
         return true;
       }
-      if (p2p.hostConn && p2p.hostConn.open) {
-        return sendSafe(p2p.hostConn, payload);
+      if (p2p.hostConn && p2p.hostConn.open && p2p.room) {
+        sendRequestWithAck(p2p.hostConn, p2p.room.hostId, payload, (ok, err) => {
+          if (!ok) {
+            showToast(err || "The host did not acknowledge your move. Returning to the menu to avoid a desynchronized round.", "error", 7000);
+            cleanupMultiplayerLocal(true);
+          }
+        });
+        return true;
       }
-      showToast("Connection to the host was lost. Your move could not sync.", "error", 4500);
+      showToast("Connection to the host was lost. Your move could not sync; leaving this match.", "error", 5500);
+      cleanupMultiplayerLocal(true);
       return false;
     }
 
@@ -4918,7 +5144,7 @@
           mobileFab.classList.add("hidden");
           document.getElementById("mp-spectate-banner").classList.remove("hidden");
           document.getElementById("mp-spectate-text").textContent = "🏆 Correct city! Waiting for the round to finish...";
-          notifyProgressToHost("won", triesBeforeWin);
+          notifyProgressToHost("won", triesBeforeWin, candidate.id);
           return;
         }
 
@@ -4958,7 +5184,7 @@
       hintMsg.textContent = `${formatDistance(clue.distanceKm)} ${clue.direction.arrow} ${clue.direction.label}${clue.sameRegion ? (gameState.mode === "india" ? " • SAME STATE" : " • SAME COUNTRY") : ""}`;
 
       if (gameState.isMultiplayer) {
-        notifyProgressToHost("wrong", gameState.currentGuesses.length);
+        notifyProgressToHost("wrong", gameState.currentGuesses.length - 1, candidate.id);
         if (gameState.currentGuesses.length >= MAX_TRIES) {
           gameState.mpMyFinished = true;
           searchInput.disabled = true;
