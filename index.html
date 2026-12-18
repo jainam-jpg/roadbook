@@ -18,7 +18,9 @@
   />
 
   <!-- Free PeerJS (Serverless WebRTC P2P Multiplayer — No Backend Required) -->
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script
+    src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"
+  ></script>
 
   <!-- Editorial Cartographic Typography -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -1898,7 +1900,7 @@
               <button class="action-btn" id="btn-send-req" onclick="sendFriendRequestById()">Send Request</button>
             </div>
             <div id="add-id-feedback" style="font-size:12.5px; color:var(--ink-soft); margin-top:4px;">
-              Both devices must have ROADBOOK open. Green P2P status confirms signaling; restrictive networks may also need TURN relay settings in Profile.
+              Both devices must show P2P NETWORK ONLINE in Profile before sending requests. If a mobile tab was force-closed, its previous PeerJS registration may need about 70 seconds to expire.
             </div>
           </div>
 
@@ -2795,6 +2797,7 @@
       let indexed = null;
       try { indexed = await readProfileFromIndexedDB(); } catch (e) {}
       const stored = localOrCookie || indexed;
+      p2p.isFirstRunProfile = !stored;
       if (stored) {
         myProfile.id = stored.id;
         myProfile.name = stored.name;
@@ -2854,7 +2857,16 @@
       heartbeatTimer: null,
       lastPeerErrorToast: 0,
       registrationRetries: 0,
-      registrationRetryTimer: null
+      registrationRetryTimer: null,
+      registrationWatchdog: null,
+      reconnectTimer: null,
+      initializing: false,
+      statusMessage: "Registering your device with PeerJS Cloud…",
+      isFirstRunProfile: false,
+      identityCollisionRotated: false,
+      generation: 0,
+      suppressCloseRetry: false,
+      peerJsLoading: false
     };
 
     // Active Gameplay State (Solo or MP)
@@ -3152,26 +3164,32 @@
       document.getElementById("profile-name-preview").textContent = `"${myProfile.name} guessed!"`;
     }
 
-    function setP2PStatusDot(state) {
+    function setP2PStatusDot(state, detail = "") {
       const dot = document.getElementById("p2p-status-dot");
       const lbl = document.getElementById("profile-p2p-status");
-      if (dot) dot.className = `p2p-dot ${state}`;
-      if (!lbl) return;
-      if (state === "online") lbl.textContent = "P2P NETWORK ONLINE";
-      else if (state === "offline") lbl.textContent = "P2P DISCONNECTED";
-      else lbl.textContent = "CONNECTING P2P...";
+      if (dot) dot.className = `p2p-dot ${state === "online" ? "online" : state === "offline" || state === "busy" ? "offline" : ""}`;
+      const labels = {
+        online: "P2P NETWORK ONLINE",
+        registering: "REGISTERING DEVICE ID WITH PEERJS…",
+        connecting: "RECONNECTING TO PEERJS SIGNALING…",
+        waiting: "WAITING FOR PEERJS REGISTRATION…",
+        busy: "PLAYER ID ALREADY IN USE",
+        offline: "P2P DISCONNECTED"
+      };
+      p2p.statusMessage = detail || labels[state] || "P2P STATUS UNKNOWN";
+      if (lbl) lbl.textContent = p2p.statusMessage;
     }
 
     function getPeerErrorText(err) {
       const type = err && err.type ? err.type : "unknown";
-      if (type === "peer-unavailable") return "That Player ID is not currently registered online. Ask the other device to open ROADBOOK and wait until its P2P status turns green.";
+      if (type === "peer-unavailable") return "That Player ID is not registered with PeerJS Cloud right now. The other device must show P2P NETWORK ONLINE before you send the request.";
       if (["network", "server-error", "socket-error", "socket-closed"].includes(type)) {
-        return "Could not reach the free PeerJS signaling service. Check both devices' internet connections or try another network.";
+        return "The PeerJS signaling connection failed. Check whether this network allows secure WebSockets on port 443, then retry.";
       }
       if (type === "browser-incompatible") return "This browser does not support the WebRTC features required for multiplayer. Update Chrome or use another modern browser.";
-      if (type === "invalid-id") return "The generated PeerJS address was rejected. Refresh ROADBOOK to retry network registration.";
-      if (type === "webrtc") return "The signaling handshake started, but this network could not establish a WebRTC data channel. Try both devices on Wi-Fi or a different network.";
-      if (type === "unavailable-id") return "This Player ID is already active on another ROADBOOK session.";
+      if (type === "invalid-id") return "PeerJS rejected the generated transport ID. The ID format is invalid.";
+      if (type === "webrtc") return "The PeerJS signaling step succeeded, but the WebRTC data channel failed. This is usually NAT/firewall traversal; both devices may need a working TURN relay.";
+      if (type === "unavailable-id") return "This transport ID is still registered by another ROADBOOK session, or its old server lease has not expired yet.";
       return (err && err.message) ? String(err.message) : "Unknown PeerJS connection error.";
     }
 
@@ -3267,55 +3285,139 @@
 
     function restartP2PNetwork() {
       if (p2p.room) {
-        showToast("Leave the current multiplayer lobby before changing network settings.", "error", 4500);
+        showToast("Leave the current multiplayer lobby before reconnecting.", "error", 4500);
         return;
       }
       p2p.registrationRetries = 0;
+      p2p.suppressCloseRetry = true;
       if (p2p.registrationRetryTimer) clearTimeout(p2p.registrationRetryTimer);
-      p2p.registrationRetryTimer = null;
+      if (p2p.registrationWatchdog) clearTimeout(p2p.registrationWatchdog);
+      if (p2p.reconnectTimer) clearTimeout(p2p.reconnectTimer);
+      p2p.registrationRetryTimer = p2p.registrationWatchdog = p2p.reconnectTimer = null;
+      p2p.initializing = false;
       const oldPeer = p2p.peer;
       p2p.ready = false;
-      setP2PStatusDot("connecting");
+      setP2PStatusDot("registering", "RESTARTING PEERJS WITH THE SAME PLAYER ID…");
       p2p.conns.forEach(conn => { try { conn.close(); } catch (e) {} });
       p2p.conns.clear();
       p2p.connecting.forEach(attempt => {
         clearTimeout(attempt.timer);
         try { if (attempt.conn) attempt.conn.close(); } catch (e) {}
-        attempt.queue.forEach(item => item.onResult && item.onResult(false, "P2P network settings changed. Retry the request."));
+        attempt.queue.forEach(item => item.onResult && item.onResult(false, "P2P was restarted. Please retry the friend request."));
       });
       p2p.connecting.clear();
-      if (oldPeer) {
-        try { oldPeer.destroy(); } catch (e) {}
-      }
       p2p.peer = null;
+      if (oldPeer) { try { oldPeer.destroy(); } catch (e) {} }
       setTimeout(() => {
-        if (!identityReady) return;
-        initP2P();
-      }, 650);
+        p2p.suppressCloseRetry = false;
+        if (identityReady) initP2P();
+      }, 1800);
+    }
+
+    function scheduleP2PRetry(delayMs, message) {
+      if (p2p.registrationRetryTimer) return;
+      p2p.ready = false;
+      setP2PStatusDot("waiting", message || `RETRYING P2P REGISTRATION IN ${Math.ceil(delayMs / 1000)} SECONDS…`);
+      p2p.registrationRetryTimer = setTimeout(() => {
+        p2p.registrationRetryTimer = null;
+        if (identityReady && (!p2p.peer || p2p.peer.destroyed)) initP2P();
+      }, delayMs);
+    }
+
+    function safelyDestroyPeer(peer) {
+      if (p2p.peer === peer) p2p.peer = null;
+      p2p.initializing = false;
+      if (p2p.registrationWatchdog) clearTimeout(p2p.registrationWatchdog);
+      p2p.registrationWatchdog = null;
+      try { if (peer && !peer.destroyed) peer.destroy(); } catch (e) { console.warn("Peer destroy failed", e); }
+    }
+
+    function loadPeerJSLibraryFallback() {
+      if (p2p.peerJsLoading) return;
+      p2p.peerJsLoading = true;
+      const sources = [
+        "https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js",
+        "https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"
+      ];
+      let index = 0;
+      const tryNext = () => {
+        if (typeof Peer !== "undefined") {
+          p2p.peerJsLoading = false;
+          initP2P();
+          return;
+        }
+        if (index >= sources.length) {
+          p2p.peerJsLoading = false;
+          p2p.ready = false;
+          setP2PStatusDot("offline", "PEERJS LIBRARY FAILED TO LOAD FROM BOTH CDNS — CHECK INTERNET / CONTENT BLOCKERS");
+          showToast("ROADBOOK could not load PeerJS from either CDN. Check your internet connection or browser content blocker.", "error", 8000);
+          return;
+        }
+        const script = document.createElement("script");
+        script.src = sources[index++];
+        script.async = true;
+        script.onload = () => {
+          if (typeof Peer !== "undefined") {
+            p2p.peerJsLoading = false;
+            initP2P();
+          } else tryNext();
+        };
+        script.onerror = tryNext;
+        document.head.appendChild(script);
+      };
+      tryNext();
     }
 
     function initP2P() {
-      updateProfileUI();
+      if (!identityReady || !/^\d{5}$/.test(String(myProfile.id || ""))) {
+        setP2PStatusDot("offline", "DEVICE ID NOT READY — PROFILE INITIALIZATION FAILED");
+        return;
+      }
+
+      // Never create a second Peer object while the first one is registering.
+      if (p2p.initializing) return;
+      if (p2p.peer && !p2p.peer.destroyed) {
+        if (p2p.ready && !p2p.peer.disconnected) {
+          setP2PStatusDot("online");
+          return;
+        }
+        if (p2p.peer.disconnected) {
+          setP2PStatusDot("connecting", "SIGNALING SOCKET DISCONNECTED — RECONNECTING SAME ID…");
+          try { p2p.peer.reconnect(); return; }
+          catch (e) { safelyDestroyPeer(p2p.peer); }
+        } else {
+          return;
+        }
+      }
+
       const turnInput = document.getElementById("turn-ice-servers-input");
       if (turnInput && !turnInput.dataset.loaded) {
         const saved = loadCustomTurnIceServers();
         turnInput.value = saved.length ? JSON.stringify(saved, null, 2) : "";
         turnInput.dataset.loaded = "1";
       }
-      setP2PStatusDot("connecting");
+
       if (typeof Peer === "undefined") {
         p2p.ready = false;
-        setP2PStatusDot("offline");
-        showToast("PeerJS did not load. Check your internet connection or refresh ROADBOOK.", "error", 7000);
+        setP2PStatusDot("registering", "PEERJS LIBRARY NOT LOADED — TRYING BACKUP CDN…");
+        loadPeerJSLibraryFallback();
         return;
       }
 
-      // PeerJS Cloud is the free signaling rendezvous. Game data is sent over
-      // encrypted WebRTC data channels, directly between player devices.
+      p2p.initializing = true;
+      p2p.ready = false;
+      p2p.generation++;
+      const generation = p2p.generation;
+      setP2PStatusDot("registering", `REGISTERING PLAYER #${myProfile.id} WITH PEERJS CLOUD…`);
+
       const peerOptions = {
-        // Let PeerJS select its official free PeerServer Cloud defaults. Supplying
-        // host/path manually is unnecessary and can create deployment mismatches.
-        debug: 3,
+        host: "0.peerjs.com",
+        port: 443,
+        path: "/",
+        secure: true,
+        key: "peerjs",
+        debug: 2,
+        pingInterval: 5000,
         config: {
           iceServers: [...defaultRoadbookIceServers(), ...loadCustomTurnIceServers()],
           iceCandidatePoolSize: 10,
@@ -3324,74 +3426,125 @@
       };
 
       const myPeerId = toFullPeerId(myProfile.id);
+      let thisPeer;
       try {
-        p2p.peer = new Peer(myPeerId, peerOptions);
+        thisPeer = new Peer(myPeerId, peerOptions);
+        p2p.peer = thisPeer;
       } catch (e) {
+        p2p.initializing = false;
         p2p.ready = false;
-        setP2PStatusDot("offline");
+        setP2PStatusDot("offline", `PEERJS STARTUP ERROR: ${e.message || e}`);
         showToast(`P2P startup failed: ${e.message || e}`, "error", 7000);
         return;
       }
 
-      const thisPeer = p2p.peer;
+      p2p.registrationWatchdog = setTimeout(() => {
+        if (p2p.peer !== thisPeer || p2p.ready || generation !== p2p.generation) return;
+        p2p.initializing = false;
+        p2p.ready = false;
+        setP2PStatusDot("offline", "PEERJS CLOUD DID NOT FINISH REGISTRATION — CHECK WEBSOCKET / PORT 443 ACCESS");
+        safelyDestroyPeer(thisPeer);
+        const delay = Math.min(60000, 12000 * Math.max(1, p2p.registrationRetries + 1));
+        p2p.registrationRetries++;
+        scheduleP2PRetry(delay, `PEERJS REGISTRATION TIMED OUT — RETRYING IN ${Math.ceil(delay / 1000)}s; YOUR ID IS UNCHANGED`);
+      }, 20000);
+
       thisPeer.on("open", registeredId => {
-        if (p2p.peer !== thisPeer) return;
+        if (p2p.peer !== thisPeer || generation !== p2p.generation) return;
+        if (p2p.registrationWatchdog) clearTimeout(p2p.registrationWatchdog);
+        p2p.registrationWatchdog = null;
+        p2p.initializing = false;
         p2p.ready = true;
         p2p.registrationRetries = 0;
+        p2p.identityCollisionRotated = false;
+        p2p.isFirstRunProfile = false;
+        try { localStorage.setItem(`roadbook_peer_registered_${myProfile.id}`, "1"); } catch (e) {}
         if (p2p.registrationRetryTimer) clearTimeout(p2p.registrationRetryTimer);
         p2p.registrationRetryTimer = null;
-        setP2PStatusDot("online");
-        console.info("ROADBOOK P2P registered:", registeredId || myPeerId);
+        setP2PStatusDot("online", `P2P NETWORK ONLINE · #${myProfile.id}`);
+        console.info("ROADBOOK PeerJS registered:", registeredId || myPeerId);
         pingAllFriends(false);
       });
 
-      thisPeer.on("connection", conn => wireDataConnection(conn));
+      thisPeer.on("connection", conn => {
+        if (p2p.peer === thisPeer && generation === p2p.generation) wireDataConnection(conn);
+        else { try { conn.close(); } catch (e) {} }
+      });
 
       thisPeer.on("disconnected", () => {
-        if (p2p.peer !== thisPeer) return;
+        if (p2p.peer !== thisPeer || generation !== p2p.generation) return;
         p2p.ready = false;
-        setP2PStatusDot("connecting");
-        console.warn("ROADBOOK PeerJS signaling disconnected; reconnecting...");
-        setTimeout(() => {
+        p2p.initializing = false;
+        setP2PStatusDot("connecting", "PEERJS SIGNALING DISCONNECTED — RECONNECTING SAME PLAYER ID…");
+        if (p2p.reconnectTimer) clearTimeout(p2p.reconnectTimer);
+        p2p.reconnectTimer = setTimeout(() => {
+          p2p.reconnectTimer = null;
           if (p2p.peer === thisPeer && !thisPeer.destroyed && thisPeer.disconnected) {
-            try { thisPeer.reconnect(); } catch (e) { console.warn("Peer reconnect failed", e); }
+            try { thisPeer.reconnect(); }
+            catch (e) {
+              console.warn("Peer reconnect failed:", e);
+              safelyDestroyPeer(thisPeer);
+              scheduleP2PRetry(10000, "PEERJS RECONNECT FAILED — RETRYING SAME PLAYER ID IN 10s…");
+            }
           }
-        }, 1800);
+        }, 2200);
       });
 
       thisPeer.on("close", () => {
-        if (p2p.peer !== thisPeer) return;
+        if (p2p.peer !== thisPeer || generation !== p2p.generation) return;
+        if (p2p.registrationWatchdog) clearTimeout(p2p.registrationWatchdog);
+        p2p.registrationWatchdog = null;
+        p2p.peer = null;
         p2p.ready = false;
-        setP2PStatusDot("offline");
+        p2p.initializing = false;
+        setP2PStatusDot("offline", "PEERJS SESSION CLOSED — TAP RECONNECT P2P IN PROFILE");
+        if (!p2p.suppressCloseRetry && identityReady) scheduleP2PRetry(8000, "PEERJS SESSION CLOSED — RETRYING SAME PLAYER ID IN 8s…");
       });
 
       thisPeer.on("error", err => {
-        if (p2p.peer !== thisPeer) return;
+        if (p2p.peer !== thisPeer || generation !== p2p.generation) return;
         const type = err && err.type ? err.type : "unknown";
         console.error("ROADBOOK PeerJS error:", type, err);
 
         if (type === "unavailable-id") {
-          // Keep the five-digit device identity fixed. A closed mobile tab can
-          // take a short time to release its PeerJS registration, so retry the
-          // SAME deterministic broker ID with backoff instead of regenerating it.
           p2p.ready = false;
-          setP2PStatusDot("offline");
-          console.warn("ROADBOOK Player ID registration is temporarily busy:", myProfile.id, err);
-          const delays = [6000, 12000, 20000];
-          if (p2p.registrationRetries < delays.length) {
-            const delay = delays[p2p.registrationRetries++];
-            try { thisPeer.destroy(); } catch (e) {}
-            if (p2p.peer === thisPeer) p2p.peer = null;
-            showToast(`Reconnecting ROADBOOK with the SAME Player ID #${myProfile.id} in ${Math.round(delay / 1000)}s. Your ID will not change.`, "info", 4500);
-            if (p2p.registrationRetryTimer) clearTimeout(p2p.registrationRetryTimer);
-            p2p.registrationRetryTimer = setTimeout(() => {
-              p2p.registrationRetryTimer = null;
-              if (identityReady && !p2p.peer) initP2P();
-            }, delay);
+          p2p.initializing = false;
+          safelyDestroyPeer(thisPeer);
+
+          // If this is a brand-new profile that has never registered, a collision
+          // means the random 5-digit ID was already claimed by someone else. Give
+          // this new device one fresh permanent ID, then keep it forever.
+          if (p2p.isFirstRunProfile && !p2p.identityCollisionRotated) {
+            p2p.identityCollisionRotated = true;
+            const previousId = myProfile.id;
+            let nextId = generateReplacementPlayerId();
+            while (nextId === previousId) nextId = generateReplacementPlayerId();
+            myProfile.id = nextId;
+            myProfile.name = myProfile.name || `Explorer-${nextId.slice(0, 3)}`;
+            saveProfile(myProfile).then(() => {
+              updateProfileUI();
+              setP2PStatusDot("registering", `PLAYER ID COLLISION RESOLVED · REGISTERING NEW DEVICE ID #${nextId}…`);
+              setTimeout(() => initP2P(), 1200);
+            });
+            showToast(`This new device's random ID #${previousId} was already taken. Assigned a unique ID #${nextId}; it will now remain permanent.`, "info", 7000);
+            return;
+          }
+
+          // PeerServer keeps a disconnected peer lease briefly. A force-closed
+          // mobile browser may not send a clean LEAVE, so do not retry at 6/12/20s:
+          // wait beyond the documented 60s default alive timeout.
+          const busyMessage = `PLAYER ID #${myProfile.id} IS STILL REGISTERED. CLOSE OTHER ROADBOOK TABS USING THIS SAME ID. WAITING 70s FOR AN ABANDONED MOBILE SESSION TO EXPIRE.`;
+          setP2PStatusDot("busy", busyMessage);
+          if (p2p.registrationRetries < 1) {
+            p2p.registrationRetries++;
+            scheduleP2PRetry(70000, busyMessage);
           } else {
             const status = document.getElementById("profile-p2p-status");
-            if (status) status.textContent = "PLAYER ID IN USE — CLOSE OTHER ROADBOOK TABS, THEN RECONNECT";
-            showToast(`Player ID #${myProfile.id} is still registered elsewhere. Close ROADBOOK on any other tab/device using this exact ID, then tap Reconnect P2P. Your ID has NOT been changed.`, "error", 11000);
+            if (status) status.textContent = `ID #${myProfile.id} STILL IN USE — CLOSE DUPLICATE ROADBOOK SESSION, THEN TAP RECONNECT`;
+            if (Date.now() - p2p.lastPeerErrorToast > 12000) {
+              p2p.lastPeerErrorToast = Date.now();
+              showToast(`Player ID #${myProfile.id} is already registered elsewhere. Your ID was NOT changed. Close any other ROADBOOK tab/device using this exact ID, then tap Reconnect P2P.`, "error", 11000);
+            }
           }
           return;
         }
@@ -3405,7 +3558,7 @@
               failQueuedConnection(shortId, getPeerErrorText(err));
             }
           });
-          if (!matched) console.warn("PeerJS could not find the requested remote peer:", detail);
+          if (!matched) console.warn("PeerJS could not find requested remote peer:", detail);
           return;
         }
 
@@ -3419,12 +3572,28 @@
           return;
         }
 
-        if (["network", "server-error", "socket-error", "socket-closed", "browser-incompatible", "invalid-id", "invalid-key", "ssl-unavailable"].includes(type)) {
+        if (["network", "server-error", "socket-error", "socket-closed"].includes(type)) {
           p2p.ready = false;
-          setP2PStatusDot("offline");
-          if (Date.now() - p2p.lastPeerErrorToast > 10000) {
+          setP2PStatusDot("connecting", `PEERJS SIGNALING ERROR (${type.toUpperCase()}) — RESTARTING SAME PLAYER ID…`);
+          // These failures are on the signalling socket, not the WebRTC channel.
+          // Recreate one peer after a short backoff instead of leaving the device
+          // permanently stuck in a not-ready state.
+          safelyDestroyPeer(thisPeer);
+          scheduleP2PRetry(12000, "PEERJS SIGNALING UNAVAILABLE — RETRYING SAME PLAYER ID IN 12s…");
+          if (Date.now() - p2p.lastPeerErrorToast > 12000) {
             p2p.lastPeerErrorToast = Date.now();
-            showToast(`P2P: ${getPeerErrorText(err)}`, "error", 8000);
+            showToast(`P2P ${type}: ${getPeerErrorText(err)}`, "error", 8000);
+          }
+          return;
+        }
+
+        if (["browser-incompatible", "invalid-id", "invalid-key", "ssl-unavailable"].includes(type)) {
+          p2p.ready = false;
+          p2p.initializing = false;
+          setP2PStatusDot("offline", `PEERJS CONFIGURATION ERROR (${type.toUpperCase()}): ${getPeerErrorText(err)}`);
+          if (Date.now() - p2p.lastPeerErrorToast > 12000) {
+            p2p.lastPeerErrorToast = Date.now();
+            showToast(`P2P ${type}: ${getPeerErrorText(err)}`, "error", 8000);
           }
         }
       });
@@ -3432,7 +3601,7 @@
       if (!p2p.heartbeatTimer) {
         p2p.heartbeatTimer = setInterval(() => {
           if (p2p.ready) pingAllFriends(false);
-        }, 12000);
+        }, 15000);
       }
     }
 
@@ -3564,7 +3733,8 @@
         return;
       }
       if (!p2p.peer || !p2p.ready || p2p.peer.destroyed || p2p.peer.disconnected) {
-        if (onResult) onResult(false, "Your P2P network is not ready yet. Wait until Profile shows P2P NETWORK ONLINE, then retry.");
+        const reason = p2p.statusMessage || "Your device has not registered with PeerJS Cloud yet.";
+        if (onResult) onResult(false, `Your device is not ready to send P2P requests. ${reason} Open Profile and check the exact status.`);
         return;
       }
 
@@ -5741,6 +5911,22 @@
     window.addEventListener("pageshow", event => {
       if (event.persisted && identityReady && (!p2p.peer || p2p.peer.destroyed)) {
         setTimeout(() => { if (!p2p.peer || p2p.peer.destroyed) initP2P(); }, 500);
+      }
+    });
+    window.addEventListener("online", () => {
+      if (!identityReady || p2p.room) return;
+      if (p2p.peer && p2p.peer.disconnected && !p2p.peer.destroyed) {
+        try { p2p.peer.reconnect(); } catch (e) { safelyDestroyPeer(p2p.peer); scheduleP2PRetry(5000, "NETWORK RESTORED — RECONNECTING SAME PLAYER ID…"); }
+      } else if (!p2p.peer || p2p.peer.destroyed) {
+        initP2P();
+      }
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState !== "visible" || !identityReady || p2p.room || p2p.ready) return;
+      if (p2p.peer && p2p.peer.disconnected && !p2p.peer.destroyed) {
+        try { p2p.peer.reconnect(); } catch (e) { safelyDestroyPeer(p2p.peer); scheduleP2PRetry(5000, "APP RESUMED — RECONNECTING SAME PLAYER ID…"); }
+      } else if (!p2p.peer || p2p.peer.destroyed) {
+        initP2P();
       }
     });
 
